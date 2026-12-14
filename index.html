@@ -121,7 +121,7 @@
   <div class="row"><span>Sky</span><div class="seg" data-key="sky"><button>Auto</button><button>Day</button><button>Dusk</button><button>Night</button><button>Aurora</button></div></div>
   <div class="row"><span>Music</span><div class="seg" data-key="music"><button>Off</button><button>On</button></div></div>
   <div class="row"><span>Show FPS</span><div class="seg" data-key="fps"><button>Off</button><button>On</button></div></div>
-  <div class="row"><span>Engine and wind</span><div class="seg" data-key="sound"><button>Off</button><button>On</button></div></div>
+  <div class="row"><span>Engine and road</span><div class="seg" data-key="sound"><button>Off</button><button>On</button></div></div>
   <p class="note">Visits are counted anonymously.</p>
 </div>
 
@@ -2384,24 +2384,121 @@ function render(dt){
   document.getElementById('mph').textContent=Math.round(car.v*2.237);
 }
 
-/* ───────────────────────── sound (opt-in) ───────────────────────── */
+/* ───────────────────────── sound: engine, tyres, stones, mud and water ───────────────────────── */
+// Everything is built in the browser when sound starts, so there is nothing to download.
 let audio=null,soundOn=false;
+const RPMS=[800,1700,3200], GEAR_TOP=[3.8,7,12,19,28];
 function makeAudio(){
   const ac=new (window.AudioContext||window.webkitAudioContext)();
-  const len=ac.sampleRate*3,buf=ac.createBuffer(1,len,ac.sampleRate),d=buf.getChannelData(0);
-  const gravel=ac.createBuffer(1,len,ac.sampleRate),e=gravel.getChannelData(0);
-  let last=0,env=0;
-  for(let i=0;i<len;i++){const w=Math.random()*2-1;last=(last+0.03*w)/1.03;d[i]=last*3.2;
-    if(Math.random()<0.0018)env=Math.random()*Math.random();env*=0.985;e[i]=w*env;}
-  const chain=(b,type,freq)=>{const src=ac.createBufferSource();src.buffer=b;src.loop=true;const f=ac.createBiquadFilter();f.type=type;f.frequency.value=freq;const g=ac.createGain();g.gain.value=0;src.connect(f).connect(g).connect(ac.destination);src.start();return{f,g,src};};
-  return{ac,rumble:chain(buf,'lowpass',180),crunch:chain(gravel,'bandpass',2100),wind:chain(buf,'bandpass',520)};
+  const sr=ac.sampleRate,rand=(a,b)=>a+Math.random()*(b-a),logr=(a,b)=>a*Math.pow(b/a,Math.random()),TAU=Math.PI*2;
+  const make=(sec,fill,peak=0.9)=>{const b=ac.createBuffer(1,Math.round(sr*sec),sr),d=b.getChannelData(0);fill(d,d.length);
+    let m=0;for(let i=0;i<d.length;i++)m=Math.max(m,Math.abs(d[i]));if(m>0)for(let i=0;i<d.length;i++)d[i]*=peak/m;return b;};
+  // one little sound: a ringing tone and/or muffled noise that dies away. Wraps round so loops have no seam
+  const grain=(d,at,f,tau,amp,noise,sweep=0,attack=0.0004)=>{
+    const n=Math.floor(tau*5*sr),a=1-Math.exp(-TAU*Math.min(f*1.6,sr*0.45)/sr),len=d.length;let lp=0,ph=Math.random()*TAU,i0=Math.floor(at)%len;
+    for(let i=0;i<n;i++){const t=i/sr;lp+=a*(Math.random()*2-1-lp);ph+=TAU*f*(1+sweep*t/(tau*3))/sr;
+      d[(i0+i)%len]+=(Math.sin(ph)*(1-noise)+lp*noise*1.8)*Math.exp(-t/tau)*Math.min(1,t/attack)*amp;}
+  };
+  // a V8: one thump per cylinder, each a little different, which gives the burble
+  const engine=rpm=>{const cycle=120/rpm,cycles=Math.max(2,Math.round(2/cycle)),CYL=[1,0.72,0.92,0.64,0.97,0.8,0.86,0.69];
+    return make(cycle*cycles,(d,len)=>{
+      for(let c=0;c<cycles;c++)for(let k=0;k<8;k++){
+        const at=(c+(k+rand(-0.04,0.04))/8)*cycle*sr,a=CYL[k]*rand(0.9,1.1);
+        grain(d,at,58,0.016,a,0,-0.25,0.0015);grain(d,at,128,0.009,a*0.55,0,0,0.001);grain(d,at,305,0.0045,a*0.25,0.1);grain(d,at,900,0.0035,a*0.2,1);}
+      for(let i=0;i<len;i++)d[i]=Math.tanh(d[i]*0.9);
+    },0.85);};
+  const loops={
+    dirt:make(3,d=>{let l=0;for(let i=0;i<d.length;i++){l=(l+0.03*(Math.random()*2-1))/1.03;d[i]=l;}}),
+    gravel:make(4,(d,len)=>{for(let i=0;i<1700;i++)grain(d,Math.random()*len,logr(700,5200),rand(0.0008,0.006),Math.pow(Math.random(),3),0.8);}),
+    stones:make(5,(d,len)=>{for(let i=0;i<85;i++){const at=Math.random()*len,a=0.25+Math.pow(Math.random(),2);
+      grain(d,at,logr(85,300),rand(0.012,0.035),a,0.2,-0.3);grain(d,at,logr(1400,3800),0.003,a*0.7,0.8);
+      for(let j=0;j<3;j++)grain(d,at+rand(0.01,0.09)*sr,logr(900,3000),0.002,a*0.25,0.7);}}),
+    mud:make(4,(d,len)=>{for(let i=0;i<120;i++){const at=Math.random()*len,a=0.2+Math.pow(Math.random(),2);
+      grain(d,at,logr(130,420),rand(0.018,0.05),a,0.25,1.6,0.012);grain(d,at+rand(0.02,0.06)*sr,logr(500,1100),0.008,a*0.35,0.9,0.8);}
+      for(let i=0;i<900;i++)grain(d,Math.random()*len,logr(250,900),0.004,Math.random()*0.14,0.9);}),
+    water:make(4,(d,len)=>{let l=0,h=0;for(let i=0;i<len;i++){const w=Math.random()*2-1;l+=0.22*(w-l);h+=0.015*(l-h);
+        d[i]=(l-h)*(0.55+0.3*Math.sin(i/len*TAU*7)+0.15*Math.sin(i/len*TAU*17+1));}
+      for(let i=0;i<420;i++)grain(d,Math.random()*len,logr(350,1500),rand(0.006,0.022),Math.pow(Math.random(),2)*0.5,0,0.9,0.002);}),
+  };
+  const shots={
+    splash:[0,1,2].map(()=>make(1.1,d=>{let l=0;const n=d.length-1;
+      for(let i=0;i<sr*0.7;i++){const t=i/sr;l+=(0.3*Math.exp(-t*5)+0.04)*(Math.random()*2-1-l);d[i]+=l*Math.min(1,t/0.012)*Math.exp(-t/0.14)*1.6;}
+      grain(d,0,75,0.05,0.7,0.1,-0.4,0.004);
+      for(let i=0;i<70;i++)grain(d,rand(0.08,0.75)*sr,logr(900,4200),rand(0.003,0.012),rand(0.03,0.22),0.15,0.7,0.001);
+      for(let i=n-2000;i<=n;i++)d[i]*=(n-i)/2000;})),
+    thud:[0,1,2].map(()=>make(0.5,d=>{grain(d,0,rand(52,85),0.055,1,0.1,-0.35,0.002);grain(d,0,rand(130,230),0.025,0.6,0.4);grain(d,0,2400,0.004,0.35,0.9);
+      for(let i=0;i<9;i++)grain(d,rand(0.02,0.2)*sr,logr(800,3500),0.0025,rand(0.05,0.2),0.75);},0.8)),
+  };
+  const comp=ac.createDynamicsCompressor();comp.threshold.value=-16;comp.ratio.value=4;comp.connect(ac.destination);
+  const master=ac.createGain();master.gain.value=0;master.connect(comp);
+  const filt=(type,f,q)=>{const n=ac.createBiquadFilter();n.type=type;n.frequency.value=f;if(q)n.Q.value=q;return n;};
+  const chain=(buf,type,freq,to=master)=>{const src=ac.createBufferSource();src.buffer=buf;src.loop=true;const f=filt(type,freq),g=ac.createGain();g.gain.value=0;
+    src.connect(f).connect(g).connect(to);src.start(0,Math.random()*buf.duration);return{f,g,src};};
+  const exhaust=filt('lowpass',800,0.8),body=filt('peaking',110,1.1);body.gain.value=5;
+  const engGain=ac.createGain();engGain.gain.value=0;exhaust.connect(body).connect(engGain).connect(master);
+  const motor=RPMS.map(r=>chain(engine(r),'highpass',28,exhaust));
+  return{ac,master,exhaust,engGain,motor,shots,
+    dirt:chain(loops.dirt,'lowpass',190),gravel:chain(loops.gravel,'lowpass',6500),stones:chain(loops.stones,'lowpass',5000),
+    mud:chain(loops.mud,'lowpass',2600),water:chain(loops.water,'lowpass',5200),wind:chain(loops.dirt,'bandpass',520),
+    gear:0,rpm:800,shift:0,last:0,wet:[false,false],nextSplash:0,nextThud:0,plank:0,hits:{splash:0,thud:0}};
+}
+function playShot(kind,vol,rate=1,pan=0){
+  const a=audio,ac=a.ac,src=ac.createBufferSource(),g=ac.createGain();
+  src.buffer=a.shots[kind][Math.floor(Math.random()*a.shots[kind].length)];src.playbackRate.value=rate*(0.9+Math.random()*0.2);g.gain.value=vol;
+  let out=g;if(ac.createStereoPanner){const p=ac.createStereoPanner();p.pan.value=pan;g.connect(p);out=p;}
+  src.connect(g);out.connect(a.master);src.start(ac.currentTime);a.hits[kind]++;
 }
 function updateAudio(){
-  if(!audio)return;const t=audio.ac.currentTime,k=clamp(car.v/20),on=soundOn?1:0;
-  audio.rumble.g.gain.setTargetAtTime(on*Math.min(1,car.v/5)*(0.25+k*0.35),t,0.1);
-  audio.crunch.g.gain.setTargetAtTime(on*Math.min(1,car.v/4)*(0.10+k*0.22+(keys.brake&&car.v>1?0.35:0)),t,0.06);
-  audio.crunch.src.playbackRate.setTargetAtTime(0.45+k*1.1,t,0.1);
-  audio.wind.g.gain.setTargetAtTime(on*(0.05+k*k*0.28),t,0.3);
+  if(!audio)return;
+  const a=audio,t=a.ac.currentTime,dt=clamp(t-a.last,0,0.1);a.last=t;
+  const to=(p,v,tau=0.08)=>p.setTargetAtTime(v,t,tau);
+  to(a.master.gain,soundOn?(titling?0.35:1):0,0.15);
+  if(!soundOn)return;
+  const v=car.v,s=car.s,k=clamp(v/20),roll=Math.min(1,v/3.5);
+
+  // engine and gears
+  if(a.gear<GEAR_TOP.length-1&&v>GEAR_TOP[a.gear]){a.gear++;a.shift=0.22;}
+  else if(a.gear>0&&v<GEAR_TOP[a.gear-1]*0.72){a.gear--;a.shift=0.14;}
+  a.shift=Math.max(0,a.shift-dt);
+  const braking=keys.brake&&v>0.5,pulling=!braking&&car.acc>0.35;
+  const load=a.shift>0?0.1:pulling?1:braking||car.acc<-0.3?0.08:v>0.5?0.42:0.05;
+  const target=v<0.3?760:Math.min(3900,760+v/GEAR_TOP[a.gear]*2000+(pulling?260:0));
+  a.rpm+=(target-a.rpm)*Math.min(1,dt*(a.shift>0?11:5));
+  const x=Math.log(clamp(a.rpm,RPMS[0],RPMS[2]));
+  RPMS.forEach((r,i)=>{const at=Math.log(r),other=Math.log(RPMS[x<at?i-1:i+1]??r);
+    const w=other===at?1:clamp(1-Math.abs(x-at)/Math.abs(other-at));
+    to(a.motor[i].g.gain,Math.sqrt(w),0.04);to(a.motor[i].src.playbackRate,a.rpm/r,0.03);});
+  to(a.engGain.gain,0.085+load*0.11+clamp((a.rpm-760)/3000)*0.04,0.09);
+  to(a.exhaust.frequency,340+load*1500+a.rpm*0.22,0.1);
+
+  // what is under the tyres
+  const wet=num(s,'wet'),stony=num(s,'stones'),rock=num(s,'rock'),snow=num(s,'snow'),leaves=num(s,'litter');
+  const bridge=featW(s,'bridge')>0.5,ford=featW(s,'ford')>0.5,mud=smooth(0.2,0.85,wet),dirtOn=bridge?0:1;
+  const skid=braking?clamp(v/8):0;
+  to(a.dirt.g.gain,roll*(0.2+k*0.28)*(bridge?1.2:1));
+  to(a.gravel.g.gain,dirtOn*(ford?0.25:1)*(roll*(0.13+k*0.22)*(0.6+stony*0.5+leaves*0.35+rock*0.2)*(1-mud*0.7)+skid*0.32*(1-mud)));
+  to(a.gravel.src.playbackRate,(0.55+k*0.75)*(snow>0.5?0.55:1),0.1);
+  to(a.gravel.f.frequency,snow>0.5?1500:braking?4200:6500,0.1);
+  to(a.stones.g.gain,dirtOn*(ford?0.3:1)*roll*(0.09+k*0.22)*clamp(stony*0.8+rock*0.6)*(1-mud*0.45));
+  to(a.stones.src.playbackRate,0.6+k*0.7,0.15);
+  to(a.mud.g.gain,dirtOn*(ford?0:1)*mud*roll*(0.27+k*0.34+skid*0.3));
+  to(a.mud.src.playbackRate,0.7+k*0.6,0.15);
+
+  // water: a splash as each wheel meets a puddle, and a wash while it stays in
+  let inWater=0;
+  [-1,1].forEach((side,i)=>{const here=v>0.4&&puddleAt(car.u+side*0.82,s+1.2);
+    if(here){inWater+=0.5;if(!a.wet[i]&&v>1.5&&t>=a.nextSplash){playShot('splash',clamp(0.1+v/28,0,0.5),1.15-k*0.25,side*0.55);a.nextSplash=t+0.32;}}
+    a.wet[i]=here;});
+  to(a.water.g.gain,ford?roll*(0.42+k*0.45):inWater*roll*(0.14+k*0.2),ford?0.12:0.05);
+  to(a.water.src.playbackRate,0.75+k*0.55,0.1);
+
+  // stones knocking the underside, bumps, and the planks of a bridge
+  if(bridge&&v>0.6){a.plank+=v*dt;if(a.plank>1.1){a.plank%=1.1;playShot('thud',0.12+k*0.14,1.5);}}
+  else if(t>=a.nextThud&&v>2){
+    const bump=Math.abs(car.vy)>0.2,pebble=dirtOn&&Math.random()<dt*v*0.035*(stony*0.7+rock);
+    if(bump||pebble){playShot('thud',clamp(bump?Math.abs(car.vy)*0.8:0.06+Math.random()*0.14,0,0.32),bump?0.85:1.25,(Math.random()-0.5)*0.8);a.nextThud=t+(bump?0.45:0.18);}
+  }
+  to(a.wind.g.gain,0.03+k*k*0.16,0.3);
 }
 
 /* ───────────────────────── music ───────────────────────── */
@@ -2610,7 +2707,7 @@ async function boot(){
   if(tod.mode!=='Auto')updateTod(0,true);
   updateChunks(car.s);
   const done=()=>{const l=document.getElementById('load');l.style.opacity=0;setTimeout(()=>l.remove(),900);poke();};
-  window.__game={startDrive,forks,route,trip,roadIdx,forkRoads,pathX,meshX,get titling(){return titling;},get music(){return music;},flocks,deer,featW,splash,puddleAt,car,prefs,quality:setQuality,keys,SEG,dust,renderer,tod,sky:m=>setSky(m,true),clock:t=>{tod.mode='Auto';tod.clock=t;updateTod(0,true);},
+  window.__game={startDrive,setSound,updateAudio,get audio(){return audio;},forks,route,trip,roadIdx,forkRoads,pathX,meshX,get titling(){return titling;},get music(){return music;},flocks,deer,featW,splash,puddleAt,car,prefs,quality:setQuality,keys,SEG,dust,renderer,tod,sky:m=>setSky(m,true),clock:t=>{tod.mode='Auto';tod.clock=t;updateTod(0,true);},
     at(s){car.s=s;dust.p.forEach(p=>p.age=p.life=0);},
     step(dt,n=1){for(let i=0;i<n;i++){step(dt);updateDust(dt,car.s);U.time.value+=dt;}},
     draw(){render(1/60);return renderer.info.render;}};
