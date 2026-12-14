@@ -77,6 +77,21 @@
   #topSpeed::-webkit-inner-spin-button,#topSpeed::-webkit-outer-spin-button{-webkit-appearance:none;margin:0}
   #fps{position:fixed;left:16px;top:calc(80px + env(safe-area-inset-top));z-index:2;font-size:13px;font-variant-numeric:tabular-nums;color:#fff;text-shadow:0 1px 4px rgba(0,0,0,.8);pointer-events:none}
   #fps[hidden],body.titling #fps{display:none}
+  #odo{display:block;margin:8px auto 0;height:28px;padding:0 10px;font-size:12px;font-variant-numeric:tabular-nums;white-space:nowrap;pointer-events:auto}
+  #fork{position:fixed;left:0;right:0;top:30%;z-index:2;display:flex;flex-direction:column;align-items:center;gap:6px;color:#fff;opacity:0;pointer-events:none;transition:opacity .4s;text-shadow:0 1px 4px rgba(0,0,0,.8)}
+  #fork.show{opacity:1}
+  #fork>div{display:flex;gap:10px;justify-content:center;width:100%;padding:0 10px;box-sizing:border-box}
+  #fork b{flex:0 1 220px;text-align:center;padding:9px 8px;border-radius:14px;background:rgba(10,12,10,.5);font-size:13px;font-weight:600}
+  #fork b.on{background:#f2ead8;color:#161512;text-shadow:none}
+  #fork small{font-size:11px;letter-spacing:.08em}
+  #log{position:fixed;left:50%;top:50%;transform:translate(-50%,-50%);z-index:8;width:min(300px,calc(100vw - 32px));max-height:82vh;overflow:auto;box-sizing:border-box;padding:16px 18px;border-radius:18px;background:rgba(20,17,12,.94);color:#f4ecda;font-size:14px;touch-action:pan-y}
+  #log[hidden]{display:none}
+  #log h2{margin:0 0 8px;font-size:16px}
+  #log .sum div,#log .roads div{display:flex;justify-content:space-between;gap:10px;padding:4px 0;border-bottom:1px solid rgba(255,255,255,.12);font-variant-numeric:tabular-nums}
+  #log .roads{margin-top:10px;font-size:12px;opacity:.85}
+  #log p{display:flex;gap:8px;justify-content:center;margin:12px 0 0}
+  #log button{height:36px;padding:0 16px;touch-action:pan-y}
+  body.titling #fork{display:none}
 </style>
 </head>
 <body>
@@ -95,13 +110,15 @@
 <div id="load">Laying down the road…</div>
 <div id="place" class="hud"></div>
 <div id="fps" hidden>-- FPS</div>
+<div id="fork"><div><b></b><b></b></div><small>Steer left or right to choose</small></div>
+<div id="log" class="card" role="dialog" aria-label="Trip log" hidden><h2>Trip log</h2><div class="sum"></div><div class="roads"></div><p><button id="resetTrip">Reset trip</button><button id="closeLog">Close</button></p></div>
 <div id="top" class="hud"><button id="full" aria-pressed="false">Fullscreen</button><button id="next">Next</button><button id="roads">Roads</button>
   <button id="gear">Settings</button>
 </div>
 <div id="menu" hidden></div>
 <div id="bar" class="hud">
   <button id="brake" class="pedal" aria-label="Brake">BRAKE</button>
-  <div id="speed"><span id="mph">0</span><small>MPH</small></div>
+  <div id="speed"><span id="mph">0</span><small>MPH</small><button id="odo" aria-label="Trip log">0.0 mi</button></div>
   <button id="gas" class="pedal" aria-label="Gas">GAS</button>
 </div>
 
@@ -260,6 +277,13 @@ const BIOMES=[
    leafTint:'#98a070', grassTint:'#bc9c64', canopy:0.0, bare:1, rock:1, rockCol:'#8c4c38', rockTint:'#c07a58', ridge:'#7c3c2c', mesa:1, hill:0.55, dusty:1.3,
    L:S({wall:30,wallD:5.5,scrub:0.9,rock:0.8,dry:0.15,cactus:0.06,set:3}),
    R:S({wall:34,wallD:7.5,scrub:0.9,rock:0.8,dry:0.15,cactus:0.06,set:3}) },
+ { name:'Tangle hollow',
+   zen:'#9fb6a8', hor:'#cbdcc0', sunCol:'#ffe8b0', sunI:1.25, az:0.2, el:0.5, ambSky:'#b4ccb8', ambGnd:'#3f4a24', ambI:1.3,
+   fog:'#6f876a', fogD:0.0150, cloud:0.6, cLit:'#e8f0dc', cDark:'#a2b4a0', expo:0.92, sat:1.0, tint:[0.98,1.02,0.96], rays:0.75, hills:0.2,
+   dirt:'#6f5634', gravel:'#8b7c5c', soil:'#232a10', wet:0.15, median:1.0, litter:0.6, stones:0.5, hw:1.85, rough:1.35,
+   leafTint:'#86a86c', grassTint:'#7a9440', canopy:0.8, wild:1,
+   L:S({set:3.6,broad:1.5,autumn:0.15,conifer:0,young:0.7,bush:1.8,fern:1.0,grass:1.0,weed:1.0,bank:0.5}),
+   R:S({set:3.6,broad:1.5,autumn:0.1,conifer:0,young:0.7,bush:1.8,fern:1.0,grass:1.0,weed:1.0,bank:0.35}) }
 ];
 const FLOWERS={'Red clay dusk':0.35,'Autumn hollow':0.2,'Highland track':0.9,'Misty switchback':0.4,'Tall pine passage':0.45,'Daybreak after the storm':0.85,
   'Logging cut':0.4,'Summer lane':0.95,'River side':0.8,'Rocky coast':0.6,'Cliff road':0.35,'Tropical trail':0.5,'Ocean side':0.2};
@@ -267,8 +291,15 @@ for(const b of BIOMES)b.flowers=FLOWERS[b.name]||0;
 for(const b of BIOMES){const d={gaze:0,hill:1,waterY:-34,snow:0,rock:0,rockCol:'#6a625a',rockTint:'#bcbcbc',bare:0,mesa:0,ridge:'#2f3f35',seaL:0,seaR:0,wCol:'#0d3a50',wShal:'#2a7a78',waves:0.4,foam:0,dusty:1};
   for(const k in d)if(!(k in b))b[k]=d[k];}
 
-const SEG=430, BLEND=130;
-let segOffset=0;
+const SEG=680, BLEND=130;
+// every road starts with a fork: where it splits, how long it takes to open up, and how far each branch moves over
+const FORK_AT=60, FORK_LEN=130, FORK_TAIL=90, FORK_W=16, FORK_END=FORK_AT+FORK_LEN+FORK_TAIL;
+const route=new Map([[0,0]]);                     // which kind of road each stretch is, once decided
+function roadIdx(i){let j=i;while(j>0&&!route.has(j))j--;return (route.get(j)??0)+(i-j);}
+const forks={side:new Map(),done:new Set()};      // -1 left, 1 right
+const sideOf=k=>forks.side.get(k)??1;
+let shifts=[0];
+function shiftBefore(k){if(k<=0)return 0;while(shifts.length<=k)shifts.push(shifts[shifts.length-1]+sideOf(shifts.length-1)*FORK_W);return shifts[k];}
 const SITES={
   'Red clay dusk':{fence:[60,200,1],look:[215,300,-1],deer:[150,-1],birds:[100]},
   'Autumn hollow':{arch:[50,160],bridge:[204,232],barn:[270,-1],deer:[120,-1],leaves:1},
@@ -288,8 +319,15 @@ const SITES={
   'Cliff road':{birds:[120,270]},
   'Red canyon':{birds:[150]},
 };
+// landmarks sit past the fork
+for(const v of Object.values(SITES))for(const[k,a]of Object.entries(v)){
+  if(['fence','look','arch','bridge'].includes(k)){a[0]+=250;a[1]+=250;}
+  else if(['barn','deer','ford'].includes(k))a[0]+=250;
+  else if(k==='birds')v[k]=a.map(x=>x+250);
+}
+const mod=(i,n)=>((i%n)+n)%n;
 function stretchAt(s){
-  const i=Math.floor(s/SEG),n=BIOMES.length,b=BIOMES[(((i+segOffset)%n)+n)%n];
+  const i=Math.floor(s/SEG),b=BIOMES[mod(roadIdx(i),BIOMES.length)];
   return{i,local:s-i*SEG,b,f:SITES[b.name]||{}};
 }
 // 0..1: how much of a landmark is here
@@ -302,9 +340,10 @@ function featW(s,kind){
 }
 function biomeAt(s){
   const i=Math.floor(s/SEG), local=s-i*SEG, n=BIOMES.length;
-  const a=BIOMES[(((i+segOffset)%n)+n)%n], b=BIOMES[(((i+segOffset+1)%n)+n)%n];
+  const a=BIOMES[mod(roadIdx(i),n)], b=BIOMES[mod(roadIdx(i+1),n)];
   return {a,b,t:smooth(SEG-BLEND,SEG,local)};
 }
+for(const b of BIOMES)b.wild??=0;
 const num=(s,k)=>{const q=biomeAt(s);return lerp(q.a[k],q.b[k],q.t);};
 const sideNum=(s,side,k)=>{const q=biomeAt(s);return lerp(q.a[side][k],q.b[side][k],q.t);};
 const COLCACHE=new Map();
@@ -312,7 +351,32 @@ const C=h=>{let c=COLCACHE.get(h);if(!c){c=col(h);COLCACHE.set(h,c);}return c;};
 const colAt=(s,k,out)=>{const q=biomeAt(s);return out.copy(C(q.a[k])).lerp(C(q.b[k]),q.t);};
 
 /* path: gentle bends and rises (flatter beside water) */
-const pathX=s=>9*Math.sin(s*0.0071)+6*Math.sin(s*0.0163+1.7)+1.6*Math.sin(s*0.037+.4);
+const plainX=s=>9*Math.sin(s*0.0071)+6*Math.sin(s*0.0163+1.7)+1.6*Math.sin(s*0.037+.4);
+function twist(s){
+  const i=Math.floor(s/SEG),w=BIOMES[mod(roadIdx(i),BIOMES.length)].wild;if(!w)return 0;
+  const l=s-i*SEG,env=smooth(0,60,l)*(1-smooth(SEG-BLEND-50,SEG-BLEND+40,l));
+  return w*env*(1-0.6*smooth(FORK_AT-30,FORK_AT+20,l)*(1-smooth(FORK_END-60,FORK_END,l)))*(4.8*Math.sin(l*6.283/62)+1.3*Math.sin(l*6.283/29+1.3));
+}
+const baseX=s=>plainX(s)+twist(s);
+const forkD=l=>FORK_W*smooth(FORK_AT,FORK_AT+FORK_LEN,l);
+// pathX is the road you are on. meshX is the line the land is laid out around, which only
+// slides over to your branch after the two have parted.
+function pathX(s){const k=Math.floor(s/SEG);return baseX(s)+shiftBefore(k)+sideOf(k)*forkD(s-k*SEG);}
+function meshX(s){const k=Math.floor(s/SEG);return baseX(s)+shiftBefore(k)+sideOf(k)*FORK_W*smooth(FORK_AT+FORK_LEN,FORK_END,s-k*SEG);}
+// where the two road centres are, measured from meshX (both the same where there is only one road)
+function centres(s){
+  const k=Math.floor(s/SEG),l=s-k*SEG;
+  if(l<=FORK_AT||l>FORK_END){const c=pathX(s)-meshX(s);return[c,c];}
+  const off=baseX(s)+shiftBefore(k)-meshX(s),d=forkD(l);return[off-d,off+d];
+}
+// the road is smoothed flat through a fork
+const forkFlat=s=>{const l=s-Math.floor(s/SEG)*SEG;return smooth(FORK_AT-14,FORK_AT+2,l)*(1-smooth(FORK_END-4,FORK_END+14,l));};
+const noBanks=c=>({...c,water:0,wall:0,bank:0});
+function meshH(u,s,e,c=centres(s)){
+  if(c[0]===c[1])return groundH(u-c[0],s,e);
+  const uu=u-(Math.abs(u-c[0])<Math.abs(u-c[1])?c[0]:c[1]);
+  return groundH(uu,s,u>c[0]&&u<c[1]?{...e,L:noBanks(e.L),R:noBanks(e.R)}:e);   // keep the island between them low
+}
 const pathY=s=>(3.2*Math.sin(s*0.0093+.3)+1.3*Math.sin(s*0.0231+0.6))*num(s,'hill');
 
 /* everything about the cross-section of the land at distance s */
@@ -325,7 +389,7 @@ function envAt(s){
 function groundH(u,s,e){
   const au=Math.abs(u), c=u<0?e.L:e.R, hw=e.hw;
   // a bridge deck is flat: no ruts or ridges
-  const deck=au<=hw+0.45?smooth(0.04,0.45,featW(s,'bridge')):0;
+  const deck=au<=hw+0.45?Math.max(smooth(0.04,0.45,featW(s,'bridge')),forkFlat(s)):0;
   if(deck>=1)return 0.03;
   if(au<=hw){
     const rut=Math.exp(-(((au-0.82)/0.3)**2));
@@ -579,7 +643,7 @@ const U={
   fogCol:{value:col('#888')}, fogD:{value:0.005}, zen:{value:col('#88a')}, hor:{value:col('#ccc')},
   ridge:{value:col('#2f3f35')}, mesa:{value:0}, sea:{value:new THREE.Vector2()},
   skySun:{value:new THREE.Vector3(0,.2,-1)}, skySunCol:{value:col('#fff')}, moonDir:{value:new THREE.Vector3(0.17,0.27,-0.95).normalize()},
-  night:{value:0}, aurora:{value:0},
+  night:{value:0}, aurora:{value:0}, headPos:{value:new THREE.Vector3()}, headDir:{value:new THREE.Vector3(0,0,-1)}, headOn:{value:0},
   cloud:{value:0.5}, cLit:{value:col('#fff')}, cDark:{value:col('#999')}, hills:{value:1}, canopy:{value:0},
   scroll:{value:0}, camS:{value:0},
   shMap:{value:null}, shMat:{value:new THREE.Matrix4()}, shOn:{value:0}, shPx:{value:1/1024}, shWide:{value:0},
@@ -606,6 +670,13 @@ vec3 applyFog(vec3 c,vec3 wp){
   float h=clamp(1.25-max(v.y,0.)*0.035,0.35,1.25);
   float f=1.-exp(-pow(d*fogD*h,1.45));
   return mix(c,fogTint(dir),f);
+}
+uniform vec3 headPos,headDir; uniform float headOn;
+vec3 headlight(vec3 wp){
+  if(headOn<0.01) return vec3(0.);
+  vec3 v=wp-headPos; float d=length(v); float c=dot(v/max(d,0.001),headDir);
+  float spot=smoothstep(0.87,0.985,c)*0.75+smoothstep(0.965,0.999,c)*0.35;
+  return vec3(1.0,0.86,0.62)*(headOn*spot*(1.-smoothstep(30.,70.,d))/(1.+d*d*0.004));
 }`;
 
 /* ───────────────────────── sky ───────────────────────── */
@@ -732,17 +803,19 @@ function makeGroundMat(){
   return new THREE.ShaderMaterial({side:THREE.DoubleSide,
     uniforms:{...U,noise:{value:TEX.noise},nmap:{value:TEX.normal},refl:{value:null},res:{value:new THREE.Vector2()}},
     vertexShader:`
-    attribute vec3 dirt,gravel,soil,gtint,rockc; attribute vec4 par,par2; attribute vec2 road,feat; varying vec2 vFeat; varying vec3 vRock;
+    attribute vec3 dirt,gravel,soil,gtint,rockc; attribute vec4 par,par2; attribute vec2 road,feat,fork; varying vec2 vFork; varying vec2 vFeat; varying vec3 vRock;
     varying vec3 wp,vN,vDirt,vGravel,vSoil,vTint; varying vec4 vPar; varying vec4 vPar2; varying vec2 vRoad;
-    void main(){ vRock=rockc; vFeat=feat; vec4 w=modelMatrix*vec4(position,1.); wp=w.xyz; vN=normal; vDirt=dirt;vGravel=gravel;vSoil=soil;vTint=gtint;vPar=par;vPar2=par2;vRoad=road;
+    void main(){ vRock=rockc; vFeat=feat; vFork=fork; vec4 w=modelMatrix*vec4(position,1.); wp=w.xyz; vN=normal; vDirt=dirt;vGravel=gravel;vSoil=soil;vTint=gtint;vPar=par;vPar2=par2;vRoad=road;
       gl_Position=projectionMatrix*viewMatrix*w; }`,
     fragmentShader:`
     ${FOG}
     ${SHADOW}
     uniform vec3 ambSky,ambGnd; uniform sampler2D noise,nmap,refl; uniform vec2 res; uniform float time,canopy;
-    varying vec2 vFeat; varying vec3 wp,vN,vDirt,vGravel,vSoil,vTint,vRock; varying vec4 vPar; varying vec4 vPar2; varying vec2 vRoad;
+    varying vec2 vFeat,vFork; varying vec3 wp,vN,vDirt,vGravel,vSoil,vTint,vRock; varying vec4 vPar; varying vec4 vPar2; varying vec2 vRoad;
     void main(){
-      float u=vRoad.x, v=vRoad.y, au=abs(u);
+      float u=vRoad.x, v=vRoad.y;
+      u-=abs(u-vFork.x)<abs(u-vFork.y)?vFork.x:vFork.y;      // measure from the nearer branch
+      float au=abs(u);
       float wet=vPar.x, median=vPar.y, litter=vPar.z, stones=vPar.w, hw=vPar2.x;
       vec4 t1=texture2D(noise,vec2(u,v)/3.2);
       vec4 t2=texture2D(noise,vec2(u,v)/16.0+0.31);
@@ -853,6 +926,8 @@ function makeGroundMat(){
         water+=sunCol*pow(max(dot(vec3(0.,1.,0.),H),0.),900.)*3.0*sh;
         lit=mix(lit,water,pud);
       }
+      lit*=1.-0.3*headOn;
+      lit+=c*headlight(wp)*(0.25+0.75*max(dot(N,normalize(headPos+vec3(0.,1.4,0.)-wp)),0.))*(1.-pud*0.7);
       gl_FragColor=vec4(applyFog(lit,wp),1.);
     }`});
 }
@@ -861,15 +936,15 @@ function makeGroundMat(){
 let water;
 function makeWater(){
   const m=new THREE.ShaderMaterial({uniforms:{...U,nmap:{value:TEX.normal},noise:{value:TEX.noise},refl:{value:null},res:groundMat.uniforms.res,
-      deep:{value:col('#0d3a50')},shal:{value:col('#2a7a78')},waves:{value:0.4},foam:{value:0},lineL:{value:8},lineR:{value:8},wetL:{value:0},wetR:{value:0},hw:{value:2.4},mirror:{value:0}},
+      deep:{value:col('#0d3a50')},shal:{value:col('#2a7a78')},waves:{value:0.4},foam:{value:0},lineL:{value:8},lineR:{value:8},wetL:{value:0},wetR:{value:0},hw:{value:2.4},mirror:{value:0},pShift:{value:0}},
     vertexShader:`varying vec3 wp; void main(){ vec4 w=modelMatrix*vec4(position,1.); wp=w.xyz; gl_Position=projectionMatrix*viewMatrix*w; }`,
     fragmentShader:`${FOG}
-    uniform sampler2D nmap,noise,refl; uniform vec2 res; uniform vec3 ambSky,deep,shal,zen,hor; uniform float time,camS,waves,foam,lineL,lineR,wetL,wetR,hw,mirror;
+    uniform sampler2D nmap,noise,refl; uniform vec2 res; uniform vec3 ambSky,deep,shal,zen,hor; uniform float time,camS,waves,foam,lineL,lineR,wetL,wetR,hw,mirror,pShift;
     varying vec3 wp;
     void main(){
       float s=camS-wp.z;
       float px=9.0*sin(s*0.0071)+6.0*sin(s*0.0163+1.7)+1.6*sin(s*0.037+0.4);
-      float u=wp.x-px;
+      float u=wp.x-px-pShift;
       vec2 p=vec2(wp.x,mod(s,512.0));
       vec2 n=(texture2D(nmap,p/32.0+vec2(time*0.012,time*0.02)).xy-0.5)*1.2
             +(texture2D(nmap,p/8.0+vec2(-time*0.035,time*0.018)).xy-0.5)*0.7
@@ -907,7 +982,7 @@ function updateWater(s){
   const u=water.material.uniforms,q=biomeAt(at),L=k=>lerp(q.a[k],q.b[k],q.t);
   water.position.set(camera.position.x,num(Math.max(s+25,at),'waterY'),0);
   u.deep.value.copy(C(q.a.wCol)).lerp(C(q.b.wCol),q.t);u.shal.value.copy(C(q.a.wShal)).lerp(C(q.b.wShal),q.t);
-  u.waves.value=L('waves');u.foam.value=L('foam');u.hw.value=num(at,'hw');
+  u.pShift.value=meshX(s+20)-plainX(s+20);u.waves.value=L('waves');u.foam.value=L('foam');u.hw.value=num(at,'hw');
   for(const d of['L','R']){u['line'+d].value=sideNum(at,d,'shore')+sideNum(at,d,'spread')*(water.position.y<-10?0.75:0.45);u['wet'+d].value=sideNum(at,d,'water');}
 }
 
@@ -979,6 +1054,7 @@ function makeFoliageMat(){
       vec3 c=base*(hemi*0.95*ao*mix(0.78,1.,lit_) + sunCol*wrap*ao*0.58*mix(1.,0.7,canopy)*lum);
       float back=max(dot(V,sunDir),0.);
       c+=base*(sunCol*vec3(1.15,1.05,0.7))*leaf*(pow(back,3.)*0.45+pow(back,14.)*0.9)*(0.2+0.8*ao)*mix(0.45,1.,lit_);
+      c+=base*headlight(wp)*ao*0.6;
       gl_FragColor=vec4(applyFog(c,wp),a);
     }`});
 }
@@ -1296,7 +1372,7 @@ function makeChunk(){
   const nv=LAT.length*(ROWS+1);
   const g=new THREE.BufferGeometry();
   const attr=(n,k)=>{const a=new THREE.BufferAttribute(new Float32Array(nv*k),k);g.setAttribute(n,a);return a;};
-  attr('position',3);attr('normal',3);attr('dirt',3);attr('gravel',3);attr('soil',3);attr('gtint',3);attr('par',4);attr('par2',4);attr('rockc',3);attr('road',2);attr('feat',2);
+  attr('position',3);attr('normal',3);attr('dirt',3);attr('gravel',3);attr('soil',3);attr('gtint',3);attr('par',4);attr('par2',4);attr('rockc',3);attr('road',2);attr('feat',2);attr('fork',2);
   const idx=[];for(let j=0;j<ROWS;j++)for(let i=0;i<LAT.length-1;i++){const a=j*LAT.length+i,b=a+LAT.length;idx.push(a,a+1,b,a+1,b+1,b);}
   g.setIndex(idx);
   const ground=new THREE.Mesh(g,groundMat);ground.frustumCulled=false;ground.layers.set(2);ground.layers.enable(4);ground.renderOrder=1;
@@ -1314,7 +1390,7 @@ function makeChunk(){
 }
 
 function fillChunk(ch,idx){
-  ch.idx=idx;const s0=idx*CH;
+  ch.idx=idx;ch.dirty=false;const s0=idx*CH;
   const g=ch.ground.geometry,A=g.attributes;
   const nL=LAT.length;
   for(let j=0;j<=ROWS;j++){
@@ -1323,20 +1399,20 @@ function fillChunk(ch,idx){
     const mix=k=>new THREE.Color().copy(C(q.a[k])).lerp(C(q.b[k]),q.t);
     const dirt=mix('dirt'),grav=mix('gravel'),soil=mix('soil'),gt=mix('grassTint'),rc=mix('rockCol');
     const wet=num(s,'wet'),med=num(s,'median'),lit=num(s,'litter'),sto=num(s,'stones'),rk=num(s,'rock'),sn=num(s,'snow'),bare=num(s,'bare');
-    const px=pathX(s),fdeck=featW(s,'bridge'),fford=featW(s,'ford');
+    const px=meshX(s),cs=centres(s),fdeck=featW(s,'bridge'),fford=featW(s,'ford');
     for(let i=0;i<nL;i++){
-      const u=LAT[i],k=j*nL+i,h=groundH(u,s,e);
+      const u=LAT[i],k=j*nL+i,h=meshH(u,s,e,cs);
       A.position.setXYZ(k,px+u,e.py+h,-(s-s0));
       const du=0.14;
-      const hu=(groundH(u+du,s,e)-groundH(u-du,s,e))/(2*du);
-      const hs=(groundH(u,s+0.35,ea)+ea.py-groundH(u,s-0.35,eb)-eb.py)/0.7;
+      const hu=(meshH(u+du,s,e,cs)-meshH(u-du,s,e,cs))/(2*du);
+      const hs=(meshH(u,s+0.35,ea)+ea.py-meshH(u,s-0.35,eb)-eb.py)/0.7;
       const l=Math.hypot(hu,1,hs);
       A.normal.setXYZ(k,-hu/l,1/l,hs/l);
       A.dirt.setXYZ(k,dirt.r,dirt.g,dirt.b);A.gravel.setXYZ(k,grav.r,grav.g,grav.b);A.soil.setXYZ(k,soil.r,soil.g,soil.b);A.gtint.setXYZ(k,gt.r,gt.g,gt.b);
       A.rockc.setXYZ(k,rc.r,rc.g,rc.b);
       A.par.setXYZW(k,wet,med,lit,sto);A.par2.setXYZW(k,e.hw,rk,sn,bare);
       A.road.setXY(k,u,(s0%512)+j*CH/ROWS);
-      A.feat.setXY(k,fdeck,fford);
+      A.feat.setXY(k,fdeck,fford);A.fork.setXY(k,cs[0],cs[1]);
     }
   }
   for(const a of Object.values(A))a.needsUpdate=true;
@@ -1356,18 +1432,20 @@ function cleared(name,u,s){
 function plant(ch,idx){
   const s0=idx*CH,r=rng((idx+100000)*7919+13);
   for(const arr of Object.values(ch.inst))for(const m of arr)m.count=0;
+  let raw=false;
   const put=(name,u,s,scale,tint,variation=0.2,yoff=0,rot=null,variant=null)=>{
     const arr=ch.inst[name],t=TYPES[name];
     const m=arr[variant??Math.floor(r()*arr.length)];if(m.count>=t.cap)return;
-    if(!BUILT.has(name)&&cleared(name,u,s))return;
-    const e=envAt(s);let y=e.py+groundH(u,s,e);
+    if(!raw&&!BUILT.has(name)&&cleared(name,u,s))return;
+    const cs=centres(s),um=raw?u:u+(u<0?cs[0]:cs[1]);
+    const e=envAt(s);let y=e.py+meshH(um,s,e,cs);
     // keep land plants out of the water and water plants in it
     if(name==='lily'){if(y>e.waterY-0.15)return;y=e.waterY+0.012;yoff=0;}
     else if(name==='rock'){if(y<e.waterY-2.6)return;}
     else if(name==='cypress'){if(y<e.waterY-2.4)return;y=Math.max(y,e.waterY-0.35);}
     else if(name==='reeds'){if(y<e.waterY-0.75||y>e.waterY+0.7)return;}
     else if(y<e.waterY+0.12)return;
-    PS.set(pathX(s)+u,y+yoff,-(s-s0));
+    PS.set(meshX(s)+um,y+yoff,-(s-s0));
     Q.setFromAxisAngle(UP,rot??r()*6.283);
     SC.set(scale*(0.9+r()*0.2),scale*(0.85+r()*0.3),scale*(0.9+r()*0.2));
     M.compose(PS,Q,SC);
@@ -1394,7 +1472,7 @@ function plant(ch,idx){
     scatter(9,p=>{if(r()*1.4>p.c.autumn)return;put(r()<0.45?'autumnA':'autumnB',sg*(p.hw+p.c.set*0.6+r()*7),p.s,0.75+r()*0.35,WHITE,0.18,-0.1);});
     scatter(8,p=>{if(r()*1.2>p.c.conifer)return;put(r()<0.6?'conifA':'conifB',sg*(p.hw+p.c.set+Math.pow(r(),1.3)*12),p.s,0.65+r()*0.55,C(p.b.leafTint),0.2,-0.2);});
     scatter(11,p=>{if(r()*2.2>p.c.pine)return;put(r()<0.5?'pineA':'pineB',sg*(p.hw+p.c.set*0.75+Math.pow(r(),1.2)*13),p.s,0.75+r()*0.35,C(p.b.leafTint),0.16,-0.1);});
-    scatter(44,p=>{if(r()*2.4>p.c.young)return;const d=Math.pow(r(),1.2)*24;put('young',sg*(p.hw+Math.min(p.c.set,5)*0.55+d),p.s,0.6+r()*0.6,C(p.b.leafTint),0.2,-0.15);});
+    scatter(44,p=>{if(r()*2.4>p.c.young)return;const d=Math.pow(r(),1.2)*24;put('young',sg*(p.hw+Math.min(p.c.set,5)*(p.b.wild?1:0.55)+d),p.s,0.6+r()*0.6,C(p.b.leafTint),0.2,-0.15);});
     // snow country
     scatter(6,p=>{if(r()*1.4>p.c.snowc)return;put(r()<0.65?'snowA':'snowB',sg*(p.hw+p.c.set+Math.pow(r(),1.3)*11),p.s,0.65+r()*0.55,WHITE,0.08,-0.2);});
     scatter(4,p=>{if(r()*1.2>p.c.bare)return;put('bare',sg*(p.hw+p.c.set*0.7+r()*10),p.s,0.7+r()*0.5,WHITE,0.1,-0.15);});
@@ -1431,6 +1509,26 @@ function plant(ch,idx){
     const hw=num(s,'hw'),side=r()<0.5?-1:1,k=r();
     const u=side*(k<0.42?1.42+(r()-0.5)*0.55:k<0.66?(r()-0.5)*0.75:k<0.86?hw+(r()-0.35)*0.6:r()*hw);
     if(featW(s,'bridge')<0.5&&featW(s,'ford')<0.3)put('pebble',u,s,0.018+Math.pow(r(),3)*0.085,tmpC.copy(C(b.gravel)).multiplyScalar(1.6),0.25,0.004);}
+  // overgrown roads: grass up the middle, growth leaning in from both edges
+  for(let i=0;i<260;i++){const s=s0+r()*CH,q=biomeAt(s),b=r()<q.t?q.b:q.a;if(!b.wild||r()>b.wild)continue;
+    const hw=num(s,'hw'),side=r()<0.5?-1:1,pick=r();
+    if(pick<0.3)put(r()<0.5?'grass':'dry',(r()-0.5)*0.7,s,0.16+r()*0.24,C(b.grassTint),0.25,-0.05);
+    else if(pick<0.62)put('grass',side*(hw-0.55+r()*0.7),s,0.35+r()*0.55,C(b.grassTint),0.25,-0.04);
+    else if(pick<0.8)put('fern',side*(hw-0.1+r()*0.9),s,0.55+r()*0.6,C(b.leafTint),0.22,-0.08);
+    else put(r()<0.5?'bushA':'bushB',side*(hw+0.7+r()*1.3),s,0.45+r()*0.55,C(b.leafTint),0.3,-0.12);}
+  // the island between the two branches of a fork
+  {raw=true;const WH=col('#bcbcbc');
+   for(let i=0;i<300;i++){const s=s0+r()*CH,l=s-Math.floor(s/SEG)*SEG;if(l<FORK_AT+28||l>FORK_END)continue;
+     const c=centres(s),hw=num(s,'hw'),lo=c[0]+hw+0.6,hi=c[1]-hw-0.6,wide=hi-lo;if(wide<=0)continue;
+     const q=biomeAt(s),b=r()<q.t?q.b:q.a,k=b.L,u=lo+r()*wide,nearSign=l<FORK_AT+52&&Math.abs(u)<2.6,pick=r();
+     if(nearSign||r()>Math.min(1,wide/22))continue;
+     if(k.grass+k.dry>0.25&&pick<0.55)put(k.dry>k.grass?'dry':'grass',u,s,0.5+r()*0.7,C(b.grassTint),0.25,-0.05);
+     else if(pick<0.68){if(k.bush>0.3)put(r()<0.5?'bushA':'bushB',u,s,0.5+r()*0.7,C(b.leafTint),0.3,-0.12);else if(k.scrub>0.3)put('scrub',u,s,0.5+r(),WH,0.2,-0.08);else if(k.snowbush>0.3)put('snowbush',u,s,0.5+r()*0.6,WH,0.08,-0.1);else if(k.tbush>0.3)put('tbush',u,s,0.6+r()*0.6,C(b.leafTint),0.3,-0.12);}
+     else if(pick<0.75)put('rock',u,s,0.2+r()*r(),C(b.rockTint),0.16,-0.08);
+     else if(wide>5&&l>FORK_AT+55&&pick<0.86){
+       const trees=[['pineA',k.pine],['conifA',k.conifer],['broadA',k.broad],['autumnA',k.autumn],['snowA',k.snowc],['palm',k.palm],['cactus',k.cactus],['cypress',k.cypress],['jungle',k.jungle]].filter(t=>t[1]>0.15);
+       if(trees.length){const name=trees[Math.floor(r()*trees.length)][0];put(name,u,s,0.6+r()*0.45,['pineA','conifA','broadA','jungle'].includes(name)?C(b.leafTint):WH,0.2,-0.15);}}}
+   raw=false;}
   // wildflowers come in drifts, mostly of one kind
   {const q0=biomeAt(s0),WH=col('#bcbcbc');
    for(const side of['L','R']){const sg=side==='L'?-1:1;
@@ -1471,6 +1569,7 @@ function updateChunks(camS){
   const want=new Set();for(let i=0;i<NCH;i++)want.add(base+i);
   const free=[];for(const c of chunks){if(c.idx!==null&&want.has(c.idx))want.delete(c.idx);else free.push(c);}
   for(const i of want)fillChunk(free.pop(),i);
+  for(const stale of chunks.filter(c=>c.dirty).sort((a,b)=>a.idx-b.idx).slice(0,2))fillChunk(stale,stale.idx);
   for(const c of chunks){
     const rel=c.idx*CH-camS;
     c.group.position.z=-rel;
@@ -1652,7 +1751,7 @@ function critterMat(map,flat){
     fragmentShader:`${FOG}
       uniform sampler2D map; uniform float plain; uniform vec3 ambSky; varying vec2 vUv; varying vec3 wp,tintC;
       void main(){ vec4 t=texture2D(map,vUv); if(plain<0.5&&t.a<0.4) discard;
-        vec3 c=tintC*(plain<0.5?t.rgb*1.6:vec3(1.))*(ambSky*0.9+sunCol*0.45);
+        vec3 c=tintC*(plain<0.5?t.rgb*1.6:vec3(1.))*(ambSky*0.9+sunCol*0.45+headlight(wp));
         gl_FragColor=vec4(applyFog(c,wp),1.); }`});
 }
 function critter(pos,uv,wing,n,mat){
@@ -1665,7 +1764,13 @@ function critter(pos,uv,wing,n,mat){
   m.frustumCulled=false;m.layers.set(1);m.count=0;scene.add(m);return m;
 }
 const NB=60,NF=16,NL=260;
-let birdMesh,flyMesh,leafPts,deerMeshes=[];
+let birdMesh,flyMesh,leafPts,deerMeshes=[],eyes;
+const eyeP=new THREE.Vector3();
+function makeEyes(){
+  const g=new THREE.BufferGeometry();g.setAttribute('position',new THREE.BufferAttribute(new Float32Array(24),3));
+  eyes=new THREE.Points(g,new THREE.PointsMaterial({color:new THREE.Color(1.6,2.4,1.1),size:0.085,transparent:true,depthWrite:false,blending:THREE.AdditiveBlending}));
+  eyes.frustumCulled=false;eyes.layers.set(1);g.setDrawRange(0,0);scene.add(eyes);
+}
 const flocks=new Map(),deer=new Map(),flies=[],falling=[];
 function deerGeo(grazing){
   const b=Builder(),P=(x,y,z=0)=>V3(x,y,z),C5=5;
@@ -1749,6 +1854,14 @@ function drawLife(s){
     lifeQ.setFromAxisAngle(UP,d.state===2?(d.side>0?0.35:Math.PI-0.35):(d.side>0?Math.PI:0));
     lifeM.compose(lifeP.set(pathX(d.s)+d.u,pathY(d.s)+groundH(d.u,d.s,e)+hop,-(d.s-s)),lifeQ,lifeS.setScalar(1.18));
     deerMeshes[m].setMatrixAt(k,lifeM);deerMeshes[m].instanceColor.setXYZ(k,1.35,0.95,0.6);count[m]++;}
+  let ne=0;const pe=eyes.geometry.attributes.position;
+  if(U.headOn.value>0.3)for(const herd of deer.values())for(const d of herd){
+    const dz=-(d.s-s),dx=pathX(d.s)+d.u-camera.position.x;if(ne>6||d.s-s<4||d.s-s>60||Math.abs(dx)>(d.s-s)*0.6+2)continue;
+    const hop=d.state===2?Math.abs(Math.sin(d.t*7.5))*0.55:0;
+    lifeQ.setFromAxisAngle(UP,d.state===2?(d.side>0?0.35:Math.PI-0.35):(d.side>0?Math.PI:0));
+    lifeM.compose(lifeP.set(pathX(d.s)+d.u,pathY(d.s)+groundH(d.u,d.s,envAt(d.s))+hop,dz),lifeQ,lifeS.setScalar(1.18));
+    for(const z of[-0.075,0.075]){eyeP.set(d.state===0?1.2:0.95,d.state===0?0.4:1.69,z).applyMatrix4(lifeM);pe.setXYZ(ne++,eyeP.x,eyeP.y,eyeP.z);}}
+  pe.needsUpdate=true;eyes.geometry.setDrawRange(0,ne);eyes.material.opacity=U.headOn.value;
   deerMeshes.forEach((m,i)=>{m.count=count[i];m.instanceMatrix.needsUpdate=m.instanceColor.needsUpdate=true;});
   // butterflies
   let bf=0;const fb=flyMesh.geometry.attributes.flap,here=stretchAt(s+12);
@@ -1926,8 +2039,103 @@ function resize(){
   brightMat.uniforms.px.value.set(1/W,1/H);
 }
 
+/* ───────────────────────── forks ───────────────────────── */
+function forkRoads(k){
+  const n=BIOMES.length,cur=mod(roadIdx(k),n);
+  const a=mod(cur+1+Math.floor(hash1(k*7.3+0.2)*6),n);let b=mod(a+1+Math.floor(hash1(k*3.1+5.7)*6),n);if(b===cur)b=mod(b+1,n);
+  const wild=BIOMES.findIndex(x=>x.wild);if(k===1&&cur!==wild&&a!==wild)b=wild;
+  return[a,b];
+}
+function takeFork(k,side){
+  const before=pathX(car.s),changed=side!==sideOf(k),road=forkRoads(k)[side<0?0:1];
+  forks.side.set(k,side);forks.done.add(k);shifts.length=1;
+  car.u+=before-pathX(car.s);car.aim=0;car.steered=-99;
+  route.set(k+1,road);for(const i of[...route.keys()])if(i>k+1)route.delete(i);
+  if(changed)for(const c of chunks)if(c.idx!==null&&(c.idx+1)*CH>k*SEG+FORK_AT+FORK_LEN)c.dirty=true;
+  if(!titling){trip.forks++;say(`${side<0?'Left':'Right'} fork, heading for ${BIOMES[road].name}`,4500);}
+}
+function stepFork(){
+  const k=Math.floor(car.s/SEG),l=car.s-k*SEG;
+  if(forks.done.has(k)||l<FORK_AT)return;
+  if(l>FORK_AT+FORK_LEN){forks.done.add(k);return;}
+  takeFork(k,car.u<-0.3?-1:car.u>0.3?1:Math.random()<0.5?-1:1);
+}
+// metres until the next split still to be chosen
+function forkAhead(){let k=Math.floor(car.s/SEG);if(car.s-k*SEG>=FORK_AT)k++;return{k,d:k*SEG+FORK_AT-car.s};}
+let signMesh,signK=null;
+const signCanvas=document.createElement('canvas');signCanvas.width=512;signCanvas.height=256;
+const forkEl=document.getElementById('fork');
+function makeSign(){
+  const tex=new THREE.CanvasTexture(signCanvas);tex.anisotropy=4;
+  const mat=new THREE.ShaderMaterial({side:THREE.DoubleSide,uniforms:{...U,map:{value:tex}},
+    vertexShader:`varying vec2 vUv; varying vec3 wp; void main(){ vUv=uv; vec4 w=modelMatrix*vec4(position,1.); wp=w.xyz; gl_Position=projectionMatrix*viewMatrix*w; }`,
+    fragmentShader:`${FOG}
+      uniform sampler2D map; uniform vec3 ambSky; varying vec2 vUv; varying vec3 wp;
+      void main(){ vec4 t=texture2D(map,vUv); if(t.a<0.5) discard;
+        vec3 c=pow(t.rgb,vec3(2.2))*(ambSky*0.9+sunCol*0.4+headlight(wp)*0.8+0.08);
+        gl_FragColor=vec4(applyFog(c,wp),1.); }`});
+  signMesh=new THREE.Mesh(new THREE.PlaneGeometry(4.8,2.4),mat);signMesh.layers.set(0);signMesh.frustumCulled=false;scene.add(signMesh);
+}
+function paintSign(names){
+  const g=signCanvas.getContext('2d');g.clearRect(0,0,512,256);
+  g.fillStyle='#4a3520';g.fillRect(244,20,24,236);
+  const board=(y,dir,text)=>{g.save();g.translate(256,y);g.scale(dir,1);g.beginPath();g.moveTo(-200,-42);g.lineTo(190,-42);g.lineTo(250,0);g.lineTo(190,42);g.lineTo(-200,42);g.closePath();
+    g.fillStyle='#8a6536';g.fill();g.lineWidth=7;g.strokeStyle='#f0e4c4';g.stroke();g.restore();
+    g.fillStyle='#fdf5dc';g.textAlign='center';g.textBaseline='middle';let px=38;do{g.font=`bold ${px}px system-ui,sans-serif`;px-=2;}while(g.measureText(text).width>340&&px>18);g.fillText(text,256+dir*4,y+2);};
+  board(58,-1,names[0]);board(160,1,names[1]);
+}
+function updateFork(){
+  const next=forkAhead(),names=forkRoads(next.k).map(i=>BIOMES[i].name);
+  // the post stays on the island while it is still in front of you
+  let k=Math.floor(car.s/SEG);if(car.s>k*SEG+FORK_AT+46||car.s<0)k++;
+  const sAt=k*SEG+FORK_AT+38,key=k+':'+forkRoads(k).join();
+  if(key!==signK){signK=key;paintSign(forkRoads(k).map(i=>BIOMES[i].name));signMesh.material.uniforms.map.value.needsUpdate=true;}
+  signMesh.visible=sAt-car.s<AHEAD*CH;
+  signMesh.position.set(meshX(sAt),pathY(sAt)+1.45,-(sAt-car.s));
+  const show=!titling&&next.d<130&&next.d>0;
+  forkEl.classList.toggle('show',show);
+  if(show){const[l,r]=forkEl.querySelectorAll('b');
+    if(l.textContent!=='\u25C0 '+names[0])l.textContent='\u25C0 '+names[0];if(r.textContent!==names[1]+' \u25B6')r.textContent=names[1]+' \u25B6';
+    l.classList.toggle('on',car.u<-0.3);r.classList.toggle('on',car.u>0.3);}
+}
+
+/* ───────────────────────── odometer and trip log ───────────────────────── */
+const LOGKEY='dirtroaddrive.log',MILE=1609.344;
+const trip={total:0,trip:0,forks:0,best:0,roads:{}};      // distances in metres
+try{const got=JSON.parse(localStorage.getItem(LOGKEY)||'{}');
+  for(const k of['total','trip','forks','best'])if(Number.isFinite(got[k])&&got[k]>=0)trip[k]=got[k];
+  if(got.roads)for(const b of BIOMES)if(Number.isFinite(got.roads[b.name]))trip.roads[b.name]=got.roads[b.name];
+}catch(e){}
+let savedAt=0;
+const saveLog=()=>{try{localStorage.setItem(LOGKEY,JSON.stringify(trip));}catch(e){}};
+const odoEl=document.getElementById('odo'),logEl=document.getElementById('log');
+const miles=m=>(m/MILE).toFixed(m<MILE*100?2:1)+' mi';
+function stepLog(ds,dt){
+  if(titling)return;
+  if(ds>0){trip.total+=ds;trip.trip+=ds;const road=stretchAt(car.s).b.name;trip.roads[road]=(trip.roads[road]||0)+ds;trip.best=Math.max(trip.best,Math.round(car.v*2.237));}
+  savedAt+=dt;if(savedAt>5){savedAt=0;saveLog();}
+}
+let logDrawn=0;
+function paintLog(){
+  const seen=BIOMES.filter(b=>trip.roads[b.name]>0).sort((a,b)=>trip.roads[b.name]-trip.roads[a.name]);
+  const row=(a,b)=>{const d=document.createElement('div'),x=document.createElement('span'),y=document.createElement('span');x.textContent=a;y.textContent=b;d.append(x,y);return d;};
+  logEl.querySelector('.sum').replaceChildren(row('This trip',miles(trip.trip)),row('All time',miles(trip.total)),row('Forks taken',trip.forks),row('Fastest',trip.best+' mph'),row('Roads visited',seen.length+' of '+BIOMES.length));
+  logEl.querySelector('.roads').replaceChildren(...seen.map(b=>row(b.name,miles(trip.roads[b.name]))));
+}
+function updateOdo(){
+  const t=miles(trip.total);if(odoEl.textContent!==t)odoEl.textContent=t;
+  if(!logEl.hidden&&performance.now()-logDrawn>500){logDrawn=performance.now();paintLog();}
+}
+odoEl.addEventListener('click',()=>{logEl.hidden=!logEl.hidden;if(!logEl.hidden){panel.hidden=true;menu.hidden=true;paintLog();}});
+logEl.querySelector('#closeLog').addEventListener('click',()=>logEl.hidden=true);
+logEl.querySelector('#resetTrip').addEventListener('click',()=>{trip.trip=0;saveLog();paintLog();});
+renderer.domElement.addEventListener('pointerdown',()=>logEl.hidden=true);
+document.getElementById('gear').addEventListener('click',()=>logEl.hidden=true);
+addEventListener('pagehide',saveLog);
+document.addEventListener('visibilitychange',()=>{if(document.hidden)saveLog();});
+
 /* ───────────────────────── driving ───────────────────────── */
-const car={s:40,v:0,u:0,uv:0,aim:0,lift:0,tilt:0,held:0,dusted:false,y:0,vy:0,roll:0,vr:0,pitch:0,vp:0,acc:0,brakeDust:0,brakeV:0,t:0};
+const car={bend:0,s:300,v:0,u:0,uv:0,aim:0,lift:0,tilt:0,held:0,dusted:false,y:0,vy:0,roll:0,vr:0,pitch:0,vp:0,acc:0,brakeDust:0,brakeV:0,t:0};
 const keys={gas:false,brake:false,left:false,right:false};
 function step(dt){
   car.t+=dt;tod.clock+=dt;
@@ -1947,6 +2155,8 @@ function step(dt){
   }
   car.acc=lerp(car.acc,(car.v-prev)/Math.max(dt,1e-3),Math.min(1,dt*9));
   const ds=car.v*dt;car.s+=ds;
+  stepFork();stepLog(ds,dt);
+  {const k=Math.floor(car.s/SEG),l=car.s-k*SEG;car.bend=lerp(car.bend,forks.done.has(k)?sideOf(k)*(forkD(l+17)-forkD(l)):0,Math.min(1,dt*2.5));}
   stepSplash(dt);
   stepLife(dt);
 
@@ -1956,7 +2166,7 @@ function step(dt){
   car.aim=car.v>0?clamp(car.aim+dir*1.9*roll*dt,-lim,lim):car.u;
   // auto drive drifts back to the middle of the road, a moment after you stop steering
   if(dir)car.steered=car.t;
-  if(prefs.auto&&!titling&&car.v>0&&car.t-(car.steered??-99)>2.5)car.aim=lerp(car.aim,0,Math.min(1,dt*0.8*roll));
+  if(prefs.auto&&!titling&&car.v>0&&forkAhead().d>110&&car.t-(car.steered??-99)>2.5)car.aim=lerp(car.aim,0,Math.min(1,dt*0.8*roll));
   car.uv=lerp(car.uv,clamp((car.aim-car.u)*4,-3.2*roll,3.2*roll),Math.min(1,dt*8));
   if(car.v<=0)car.uv=0;
   car.u=clamp(car.u+car.uv*dt,-lim,lim);car.aim=clamp(car.aim,-lim,lim);
@@ -2097,12 +2307,17 @@ function render(dt){
   const eye=1.5;
   const x=pathX(s)+car.u+0.12*Math.sin(s*0.021)+car.roll*0.8,y=pathY(s)+eye+car.y+car.lift;
   camera.position.set(x,y,0);
-  look.set(pathX(s+17)+car.u*0.85+car.uv*1.6+(num(s+25,'gaze')+lookoutGaze(s+22))*(camera.aspect<1?1:0.45),pathY(s+17)+eye*0.62+car.lift*0.6,-17);
+  const la=17-8*num(s+9,'wild');
+  look.set(pathX(s)+baseX(s+la)-baseX(s)+car.bend+car.u*0.85+car.uv*1.6+(num(s+25,'gaze')+lookoutGaze(s+22))*(camera.aspect<1?1:0.45)*la/17,pathY(s+la)+eye*(1-0.38*la/17)+car.lift*0.6,-la);
   camera.lookAt(look);
   camera.rotateX(car.pitch);camera.rotateZ(car.roll*0.9+car.tilt);
   camera.updateMatrixWorld();
+  U.headOn.value=smooth(0.3,0.8,U.night.value);
+  U.headDir.value.copy(look).sub(camera.position);U.headDir.value.y=-1.1;U.headDir.value.normalize();
+  U.headPos.value.set(x,y-0.55,0);
   sky.position.copy(camera.position);
   updateDust(dt,s);
+  updateFork();updateOdo();
   drawSplash();
 
   const pa=motes.geometry.attributes.position,snow=num(s,'snow'),nm=snow>0.02?Math.floor(140+760*snow):140,T=U.time.value;
@@ -2240,7 +2455,7 @@ for(const key of['gas','brake']){const el=document.getElementById(key);
 // steering: slide any finger that is down, wherever it started (a pedal included), without lifting it
 const fingers=new Map();
 const view=renderer.domElement;
-addEventListener('pointerdown',e=>{if(titling||e.button>0||e.target.closest('#top,#menu,#settings,#iosfs'))return;
+addEventListener('pointerdown',e=>{if(titling||e.button>0||e.target.closest('#top,#menu,#settings,#iosfs,#log,#odo'))return;
   fingers.set(e.pointerId,{x:e.clientX,slack:e.target.closest('.pedal')?10:0});});   // a little slack so a thumb rolling on a pedal doesn't wander
 addEventListener('pointermove',e=>{const f=fingers.get(e.pointerId);if(!f)return;
   let dx=e.clientX-f.x;f.x=e.clientX;
@@ -2253,13 +2468,15 @@ view.addEventListener('contextmenu',e=>e.preventDefault());
 const menu=document.getElementById('menu'),fadeEl=document.getElementById('fade');
 function goTo(k){ // drive on to stretch k of the loop
   fadeEl.style.opacity=1;menu.hidden=true;
-  setTimeout(()=>{const n=BIOMES.length,i=Math.floor(car.s/SEG),cur=(((i+segOffset)%n)+n)%n;
-    car.s=(i+(((k-cur)%n+n)%n||n))*SEG+10;dust.p.forEach(p=>p.age=p.life=0);fadeEl.style.opacity=0;},380);}
+  setTimeout(()=>{const t=Math.floor(car.s/SEG)+1;
+    route.set(t,k);for(const i of[...route.keys()])if(i>t)route.delete(i);
+    for(let i=0;i<=t;i++)forks.done.add(i);
+    car.s=t*SEG+FORK_END+10;for(const c of chunks)c.idx=null;dust.p.forEach(p=>p.age=p.life=0);fadeEl.style.opacity=0;},380);}
 BIOMES.forEach((b,k)=>{const el=document.createElement('button');el.textContent=b.name;el.addEventListener('click',()=>{goTo(k);poke();});menu.append(el);});
 document.getElementById('roads').addEventListener('click',()=>{menu.hidden=!menu.hidden;poke();});
 renderer.domElement.addEventListener('pointerdown',()=>menu.hidden=true);
 document.getElementById('next').addEventListener('click',()=>{
-  const n=BIOMES.length,i=Math.floor(car.s/SEG);goTo(((i+segOffset+1)%n+n)%n);poke();});
+  goTo(mod(roadIdx(Math.floor(car.s/SEG))+1,BIOMES.length));poke();});
 const MODES=['Auto','Day','Dusk','Night','Aurora'],panel=document.getElementById('settings');
 function paintSettings(){
   const now={q:prefs.q,sky:tod.mode,sound:prefs.sound?'On':'Off',music:prefs.music?'On':'Off',fps:prefs.fps?'On':'Off',auto:prefs.auto?'On':'Off'};
@@ -2366,13 +2583,13 @@ async function boot(){
   makeTypes();makeShadowMats();await wait();
   sky=makeSky();sky.layers.set(0);scene.add(sky);
   for(let i=0;i<NCH;i++)chunks.push(makeChunk());
-  makeWater();makeCreek();makeDust();makeMotes();makeSplash();makeLife();
+  makeWater();makeCreek();makeDust();makeMotes();makeSplash();makeLife();makeEyes();makeSign();
   sizeShadow();makeTitle();resize();addEventListener('resize',resize);
   if(!MANUAL||location.hash.includes('title'))showTitle();
   if(tod.mode!=='Auto')updateTod(0,true);
   updateChunks(car.s);
   const done=()=>{const l=document.getElementById('load');l.style.opacity=0;setTimeout(()=>l.remove(),900);poke();};
-  window.__game={startDrive,get titling(){return titling;},get music(){return music;},flocks,deer,featW,splash,puddleAt,car,prefs,quality:setQuality,keys,SEG,dust,renderer,tod,sky:m=>setSky(m,true),clock:t=>{tod.mode='Auto';tod.clock=t;updateTod(0,true);},
+  window.__game={startDrive,forks,route,trip,roadIdx,forkRoads,pathX,meshX,get titling(){return titling;},get music(){return music;},flocks,deer,featW,splash,puddleAt,car,prefs,quality:setQuality,keys,SEG,dust,renderer,tod,sky:m=>setSky(m,true),clock:t=>{tod.mode='Auto';tod.clock=t;updateTod(0,true);},
     at(s){car.s=s;dust.p.forEach(p=>p.age=p.life=0);},
     step(dt,n=1){for(let i=0;i<n;i++){step(dt);updateDust(dt,car.s);U.time.value+=dt;}},
     draw(){render(1/60);return renderer.info.render;}};
