@@ -78,12 +78,6 @@
   #fps{position:fixed;left:16px;top:calc(80px + env(safe-area-inset-top));z-index:2;font-size:13px;font-variant-numeric:tabular-nums;color:#fff;text-shadow:0 1px 4px rgba(0,0,0,.8);pointer-events:none}
   #fps[hidden],body.titling #fps{display:none}
   #odo{display:block;margin:8px auto 0;height:28px;padding:0 10px;font-size:12px;font-variant-numeric:tabular-nums;white-space:nowrap;pointer-events:auto}
-  #fork{position:fixed;left:0;right:0;top:30%;z-index:2;display:flex;flex-direction:column;align-items:center;gap:6px;color:#fff;opacity:0;pointer-events:none;transition:opacity .4s;text-shadow:0 1px 4px rgba(0,0,0,.8)}
-  #fork.show{opacity:1}
-  #fork>div{display:flex;gap:10px;justify-content:center;width:100%;padding:0 10px;box-sizing:border-box}
-  #fork b{flex:0 1 220px;text-align:center;padding:9px 8px;border-radius:14px;background:rgba(10,12,10,.5);font-size:13px;font-weight:600}
-  #fork b.on{background:#f2ead8;color:#161512;text-shadow:none}
-  #fork small{font-size:11px;letter-spacing:.08em}
   #log{position:fixed;left:50%;top:50%;transform:translate(-50%,-50%);z-index:8;width:min(300px,calc(100vw - 32px));max-height:82vh;overflow:auto;box-sizing:border-box;padding:16px 18px;border-radius:18px;background:rgba(20,17,12,.94);color:#f4ecda;font-size:14px;touch-action:pan-y}
   #log[hidden]{display:none}
   #log h2{margin:0 0 8px;font-size:16px}
@@ -91,7 +85,6 @@
   #log .roads{margin-top:10px;font-size:12px;opacity:.85}
   #log p{display:flex;gap:8px;justify-content:center;margin:12px 0 0}
   #log button{height:36px;padding:0 16px;touch-action:pan-y}
-  body.titling #fork{display:none}
 </style>
 </head>
 <body>
@@ -110,7 +103,6 @@
 <div id="load">Laying down the road…</div>
 <div id="place" class="hud"></div>
 <div id="fps" hidden>-- FPS</div>
-<div id="fork"><div><b></b><b></b></div><small>Steer left or right to choose</small></div>
 <div id="log" class="card" role="dialog" aria-label="Trip log" hidden><h2>Trip log</h2><div class="sum"></div><div class="roads"></div><p><button id="resetTrip">Reset trip</button><button id="closeLog">Close</button></p></div>
 <div id="top" class="hud"><button id="full" aria-pressed="false">Fullscreen</button><button id="next">Next</button><button id="roads">Roads</button>
   <button id="gear">Settings</button>
@@ -980,7 +972,9 @@ function updateWater(s){
   let wet=0,at=s;for(const o of[0,30,70,130,220]){const a=amt(s+o);if(a>wet+0.05){wet=a;at=s+o;}}
   water.visible=wet>0.01;if(!water.visible)return;
   const u=water.material.uniforms,q=biomeAt(at),L=k=>lerp(q.a[k],q.b[k],q.t);
-  water.position.set(camera.position.x,num(Math.max(s+25,at),'waterY'),0);
+  // never let it rise over the road: coming off a hillier road, the way in can dip below the water's own level
+  let level=num(Math.max(s+25,at),'waterY');for(let d=-10;d<=240;d+=6)level=Math.min(level,pathY(s+d)-0.4);
+  water.position.set(camera.position.x,level,0);
   u.deep.value.copy(C(q.a.wCol)).lerp(C(q.b.wCol),q.t);u.shal.value.copy(C(q.a.wShal)).lerp(C(q.b.wShal),q.t);
   u.pShift.value=meshX(s+20)-plainX(s+20);u.waves.value=L('waves');u.foam.value=L('foam');u.hw.value=num(at,'hw');
   for(const d of['L','R']){u['line'+d].value=sideNum(at,d,'shore')+sideNum(at,d,'spread')*(water.position.y<-10?0.75:0.45);u['wet'+d].value=sideNum(at,d,'water');}
@@ -1382,7 +1376,7 @@ function makeChunk(){
     inst[name]=t.geos.map(geo=>{
       const m=new THREE.InstancedMesh(geo,foliageMat,t.cap);
       m.instanceColor=new THREE.InstancedBufferAttribute(new Float32Array(t.cap*3).fill(1),3);
-      m.boundingSphere=new THREE.Sphere(V3(0,6,-CH/2),95);
+      m.boundingSphere=new THREE.Sphere(V3(0,6,-CH/2),110);
       m.layers.set(t.refl?0:1);m.count=0;group.add(m);return m;});
   }
   scene.add(group);
@@ -1416,12 +1410,15 @@ function fillChunk(ch,idx){
     }
   }
   for(const a of Object.values(A))a.needsUpdate=true;
+  // forks move the road sideways for good, so the on-screen test for this chunk's plants has to move with it
+  const mid=meshX(s0+CH/2);for(const arr of Object.values(ch.inst))for(const m of arr)m.boundingSphere.center.x=mid;
   plant(ch,idx);
 }
 
 const BUILT=new Set(['fence','barn','arch','pebble']),LOW=new Set(['grass','dry','weed','flowers','rock','scrub']);
 function cleared(name,u,s){
   const q=stretchAt(s),f=q.f,d=Math.abs(u)-num(s,'hw'),side=u<0?-1:1;
+  if(side>0&&q.local>SIGN_AT-18&&q.local<SIGN_AT+1&&d<2.4&&name!=='rock'&&name!=='pebble')return true;
   if(f.barn&&side===f.barn[1]&&Math.abs(q.local-f.barn[0])<13&&d<(LOW.has(name)?8:26))return true;
   if(f.look&&side===f.look[2]&&d>1.2&&d<(name.startsWith('far')?22:60)&&!LOW.has(name)&&featW(s,'look')>0.3)return true;
   if(f.deer&&side===f.deer[1]&&Math.abs(q.local-f.deer[0]-2)<9&&d<6.5&&name!=='rock')return true;
@@ -2062,41 +2059,65 @@ function stepFork(){
 }
 // metres until the next split still to be chosen
 function forkAhead(){let k=Math.floor(car.s/SEG);if(car.s-k*SEG>=FORK_AT)k++;return{k,d:k*SEG+FORK_AT-car.s};}
-let signMesh,signK=null;
-const signCanvas=document.createElement('canvas');signCanvas.width=512;signCanvas.height=256;
-const forkEl=document.getElementById('fork');
-function makeSign(){
-  const tex=new THREE.CanvasTexture(signCanvas);tex.anisotropy=4;
-  const mat=new THREE.ShaderMaterial({side:THREE.DoubleSide,uniforms:{...U,map:{value:tex}},
-    vertexShader:`varying vec2 vUv; varying vec3 wp; void main(){ vUv=uv; vec4 w=modelMatrix*vec4(position,1.); wp=w.xyz; gl_Position=projectionMatrix*viewMatrix*w; }`,
-    fragmentShader:`${FOG}
-      uniform sampler2D map; uniform vec3 ambSky; varying vec2 vUv; varying vec3 wp;
-      void main(){ vec4 t=texture2D(map,vUv); if(t.a<0.5) discard;
-        vec3 c=pow(t.rgb,vec3(2.2))*(ambSky*0.9+sunCol*0.4+headlight(wp)*0.8+0.08);
-        gl_FragColor=vec4(applyFog(c,wp),1.); }`});
-  signMesh=new THREE.Mesh(new THREE.PlaneGeometry(4.8,2.4),mat);signMesh.layers.set(0);signMesh.frustumCulled=false;scene.add(signMesh);
+const SIGN_AT=FORK_AT-3, BOARD_W=1.45, BOARD_H=0.34;
+let signPost,signK=null;
+const boards=[];                                   // canvas + texture for the left and right planks
+function woodCanvas(c,seed,text,dir){
+  const g=c.getContext('2d'),W=c.width,H=c.height,r=rng(seed);
+  g.fillStyle='#6d5138';g.fillRect(0,0,W,H);
+  for(let i=0;i<150;i++){const y=r()*H,x=r()*W,len=40+r()*260;g.strokeStyle=r()<0.55?`rgba(38,24,12,${0.12+r()*0.3})`:`rgba(196,168,132,${0.06+r()*0.16})`;
+    g.lineWidth=0.6+r()*2.2;g.beginPath();g.moveTo(x-len/2,y);g.bezierCurveTo(x-len/6,y+(r()-0.5)*7,x+len/6,y+(r()-0.5)*7,x+len/2,y+(r()-0.5)*5);g.stroke();}
+  for(let i=0;i<3;i++){g.fillStyle='rgba(30,18,8,0.55)';g.beginPath();g.ellipse(r()*W,r()*H,4+r()*7,2+r()*3,0,0,6.283);g.fill();}
+  for(let i=0;i<500;i++){g.fillStyle=`rgba(${r()<0.5?'120,124,96':'24,16,8'},${r()*0.22})`;g.fillRect(r()*W,r()<0.5?r()*H*0.2:H-r()*H*0.25,2+r()*5,1+r()*3);}
+  if(text===undefined)return;
+  // nail heads by the blunt end
+  const nx=dir<0?W-18:18;for(const y of[H*0.25,H*0.75]){g.fillStyle='#2a2420';g.beginPath();g.arc(nx,y,6,0,6.283);g.fill();g.fillStyle='#8a7f72';g.beginPath();g.arc(nx-1.5,y-1.5,2,0,6.283);g.fill();}
+  // lettering cut into the plank and painted, on two lines if the name is long
+  const words=text.toUpperCase().split(' '),room=W-110;let lines=[words.join(' ')];
+  if(lines[0].length>13&&words.length>1){let best=1,gap=99;for(let i=1;i<words.length;i++){const d=Math.abs(words.slice(0,i).join(' ').length-words.slice(i).join(' ').length);if(d<gap){gap=d;best=i;}}
+    lines=[words.slice(0,best).join(' '),words.slice(best).join(' ')];}
+  let px=lines.length>1?54:76;const font=()=>g.font=`bold ${px}px "Roboto Condensed","Arial Narrow",system-ui,sans-serif`;
+  font();while(px>26&&Math.max(...lines.map(t=>g.measureText(t).width))>room){px-=2;font();}
+  g.textAlign='center';g.textBaseline='middle';
+  lines.forEach((t,i)=>{const x=W/2+dir*14,y=H/2+(i-(lines.length-1)/2)*px*0.98+2;
+    g.fillStyle='rgba(20,10,2,0.85)';g.fillText(t,x-2,y-2);g.fillStyle='#efe2bd';g.fillText(t,x,y);});
+  for(let i=0;i<260;i++){g.fillStyle=`rgba(96,70,46,${r()*0.5})`;g.fillRect(r()*W,r()*H,1+r()*5,1);}   // flaked paint
 }
-function paintSign(names){
-  const g=signCanvas.getContext('2d');g.clearRect(0,0,512,256);
-  g.fillStyle='#4a3520';g.fillRect(244,20,24,236);
-  const board=(y,dir,text)=>{g.save();g.translate(256,y);g.scale(dir,1);g.beginPath();g.moveTo(-200,-42);g.lineTo(190,-42);g.lineTo(250,0);g.lineTo(190,42);g.lineTo(-200,42);g.closePath();
-    g.fillStyle='#8a6536';g.fill();g.lineWidth=7;g.strokeStyle='#f0e4c4';g.stroke();g.restore();
-    g.fillStyle='#fdf5dc';g.textAlign='center';g.textBaseline='middle';let px=38;do{g.font=`bold ${px}px system-ui,sans-serif`;px-=2;}while(g.measureText(text).width>340&&px>18);g.fillText(text,256+dir*4,y+2);};
-  board(58,-1,names[0]);board(160,1,names[1]);
+function signMaterial(tex){
+  return new THREE.ShaderMaterial({uniforms:{...U,map:{value:tex}},
+    vertexShader:`varying vec2 vUv; varying vec3 wp; varying float face; void main(){ vUv=uv; face=abs(normalize(mat3(modelMatrix)*normal).z); vec4 w=modelMatrix*vec4(position,1.); wp=w.xyz; gl_Position=projectionMatrix*viewMatrix*w; }`,
+    fragmentShader:`${FOG}
+      uniform sampler2D map; uniform vec3 ambSky; varying vec2 vUv; varying vec3 wp; varying float face;
+      void main(){ vec3 c=pow(texture2D(map,vUv).rgb,vec3(2.2))*(ambSky*0.85+sunCol*0.35+headlight(wp)*0.7+0.06)*(0.55+0.45*face);
+        gl_FragColor=vec4(applyFog(c,wp),1.); }`});
+}
+function canvasTex(w,h){const c=document.createElement('canvas');c.width=w;c.height=h;const t=new THREE.CanvasTexture(c);t.anisotropy=8;return{c,t};}
+function makeSign(){
+  signPost=new THREE.Group();
+  const wood=canvasTex(64,512);woodCanvas(wood.c,41);
+  const post=new THREE.Mesh(new THREE.BoxGeometry(0.12,2.1,0.12),signMaterial(wood.t));post.position.y=0.85;
+  const cap=new THREE.Mesh(new THREE.ConeGeometry(0.096,0.09,4),post.material);cap.position.y=1.945;cap.rotation.y=Math.PI/4;
+  signPost.add(post,cap);
+  for(const dir of[-1,1]){
+    const w=BOARD_W/2,h=BOARD_H/2,shape=new THREE.Shape();
+    shape.moveTo(-w*dir,-h);shape.lineTo((w-0.17)*dir,-h);shape.lineTo(w*dir,0);shape.lineTo((w-0.17)*dir,h);shape.lineTo(-w*dir,h);shape.closePath();
+    const g=new THREE.ExtrudeGeometry(shape,{depth:0.045,bevelEnabled:false}),at=g.attributes.position,uv=g.attributes.uv;
+    for(let i=0;i<at.count;i++)uv.setXY(i,at.getX(i)/BOARD_W+0.5,at.getY(i)/BOARD_H+0.5);
+    const tx=canvasTex(512,128),m=new THREE.Mesh(g,signMaterial(tx.t));
+    m.position.set(dir*0.16,dir<0?1.66:1.27,0.06);m.rotation.set(0,dir*-0.07,dir*0.018);
+    boards.push({...tx,dir});signPost.add(m);
+  }
+  signPost.traverse(o=>{o.frustumCulled=false;o.layers.set(0);});scene.add(signPost);
 }
 function updateFork(){
-  const next=forkAhead(),names=forkRoads(next.k).map(i=>BIOMES[i].name);
-  // the post stays on the island while it is still in front of you
-  let k=Math.floor(car.s/SEG);if(car.s>k*SEG+FORK_AT+46||car.s<0)k++;
-  const sAt=k*SEG+FORK_AT+38,key=k+':'+forkRoads(k).join();
-  if(key!==signK){signK=key;paintSign(forkRoads(k).map(i=>BIOMES[i].name));signMesh.material.uniforms.map.value.needsUpdate=true;}
-  signMesh.visible=sAt-car.s<AHEAD*CH;
-  signMesh.position.set(meshX(sAt),pathY(sAt)+1.45,-(sAt-car.s));
-  const show=!titling&&next.d<130&&next.d>0;
-  forkEl.classList.toggle('show',show);
-  if(show){const[l,r]=forkEl.querySelectorAll('b');
-    if(l.textContent!=='\u25C0 '+names[0])l.textContent='\u25C0 '+names[0];if(r.textContent!==names[1]+' \u25B6')r.textContent=names[1]+' \u25B6';
-    l.classList.toggle('on',car.u<-0.3);r.classList.toggle('on',car.u>0.3);}
+  // the sign stays with this fork until you have driven past it
+  let k=Math.floor(car.s/SEG);if(car.s>k*SEG+SIGN_AT+1||car.s<0)k++;
+  const sAt=k*SEG+SIGN_AT,roads=forkRoads(k),key=k+':'+roads.join();
+  if(key!==signK){signK=key;boards.forEach((b,i)=>{woodCanvas(b.c,97+k*2+i,BIOMES[roads[i]].name,b.dir);b.t.needsUpdate=true;});}
+  signPost.visible=sAt-car.s<AHEAD*CH;
+  const u=num(sAt,'hw')+0.95;
+  signPost.position.set(pathX(sAt)+u,pathY(sAt)+groundH(u,sAt,envAt(sAt))-0.05,-(sAt-car.s));
+  signPost.rotation.y=-0.12;
 }
 
 /* ───────────────────────── odometer and trip log ───────────────────────── */
