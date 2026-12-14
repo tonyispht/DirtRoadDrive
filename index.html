@@ -16,6 +16,10 @@
     background:repeating-linear-gradient(to bottom,rgba(255,255,255,.14) 0 4px,transparent 4px 14px),rgba(10,12,10,.34);transform-origin:50% 100%;transition:transform .08s}
   #top button,.pedal{-webkit-touch-callout:none}
   button.pedal{border-radius:22px}
+  #feet{display:flex;flex-direction:column;gap:12px}
+  #steer{display:flex;gap:8px}
+  button#left,button#right{width:52px;min-width:0;height:64px;padding:0;align-items:center;background:rgba(10,12,10,.34)}
+  button#left.on,button#right.on{background:rgba(255,255,255,.28)}
   button#gas{width:88px;height:138px}
   button#brake{width:112px;height:96px}
   button.pedal:active,button.pedal.on{transform:scaleY(.93);background-color:rgba(255,255,255,.28)}
@@ -46,7 +50,13 @@
 <div id="top" class="hud"><button id="full" aria-pressed="false">Fullscreen</button><button id="snd">Sound off</button><button id="next">Next</button><button id="roads">Roads</button><button id="time">Sky: Auto</button></div>
 <div id="menu" hidden></div>
 <div id="bar" class="hud">
-  <button id="brake" class="pedal" aria-label="Brake">BRAKE</button>
+  <div id="feet">
+    <div id="steer">
+      <button id="left" class="pedal" aria-label="Steer left"><svg viewBox="0 0 24 24" width="24" height="24" aria-hidden="true"><path d="M15 5l-7 7 7 7" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/></svg></button>
+      <button id="right" class="pedal" aria-label="Steer right"><svg viewBox="0 0 24 24" width="24" height="24" aria-hidden="true"><path d="M9 5l7 7-7 7" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/></svg></button>
+    </div>
+    <button id="brake" class="pedal" aria-label="Brake">BRAKE</button>
+  </div>
   <div id="speed"><span id="mph">0</span><small>MPH</small></div>
   <button id="gas" class="pedal" aria-label="Gas">GAS</button>
 </div>
@@ -1279,8 +1289,8 @@ function resize(){
 }
 
 /* ───────────────────────── driving ───────────────────────── */
-const car={s:40,v:0,held:0,dusted:false,y:0,vy:0,roll:0,vr:0,pitch:0,vp:0,acc:0,brakeDust:0,brakeV:0,t:0};
-const keys={gas:false,brake:false};
+const car={s:40,v:0,u:0,uv:0,lift:0,tilt:0,held:0,dusted:false,y:0,vy:0,roll:0,vr:0,pitch:0,vp:0,acc:0,brakeDust:0,brakeV:0,t:0};
+const keys={gas:false,brake:false,left:false,right:false};
 function step(dt){
   car.t+=dt;tod.clock+=dt;
   const prev=car.v;
@@ -1297,8 +1307,20 @@ function step(dt){
   car.acc=lerp(car.acc,(car.v-prev)/Math.max(dt,1e-3),Math.min(1,dt*9));
   const ds=car.v*dt;car.s+=ds;
 
+  // steering: drift across the road and a little way onto either verge (only while rolling)
+  const env=envAt(car.s),lim=env.hw+0.1,dir=(keys.right?1:0)-(keys.left?1:0);
+  car.uv=lerp(car.uv,dir*1.9*Math.min(1,car.v/5),Math.min(1,dt*5));
+  if(car.v<=0)car.uv=0;
+  car.u+=car.uv*dt;
+  if(Math.abs(car.u)>lim){car.u=clamp(car.u,-lim,lim);car.uv=0;}
+  // ride whatever is under the two wheels: banks lift and tilt, drop-offs dip
+  const hl=groundH(car.u-0.8,car.s,env),hr=groundH(car.u+0.8,car.s,env),k=Math.min(1,dt*7);
+  car.lift=lerp(car.lift,clamp((hl+hr)/2+0.06,-0.4,0.6),k);
+  car.tilt=lerp(car.tilt,clamp(Math.atan2(hr-hl,1.6)*0.5,-0.11,0.11),k);
+  const off=smooth(env.hw-0.2,env.hw+0.8,Math.abs(car.u)+0.8);   // 1 = one side well onto the verge
+
   // suspension
-  const rough=num(car.s,'rough'),sp=clamp(car.v/13,0,1.6),amp=rough*Math.pow(sp,0.65);
+  const rough=num(car.s,'rough'),sp=clamp(car.v/13,0,1.6),amp=rough*Math.pow(sp,0.65)*(1+off*1.3);
   const n=(f,o)=>noise1(car.s*f+o);
   const ty=(n(0.83,0)*0.035+n(2.3,7)*0.014+Math.max(0,n(0.19,3)-0.55)*-0.16)*amp;
   const tr=(n(0.61,11)*0.016+n(1.9,23)*0.006)*amp;
@@ -1318,14 +1340,14 @@ function step(dt){
     const n2=Math.floor(dry*num(car.s,'dusty')*car.brakeV*dt*9+Math.random());
     for(let i=0;i<n2;i++){
       const side=Math.random()<0.5?-1:1,back=Math.random()<0.6;
-      const s=car.s+(back?R(-3.5,0.5):R(0.5,4.5)),x=pathX(s)+side*R(0.7,2.4);
+      const s=car.s+(back?R(-3.5,0.5):R(0.5,4.5)),x=pathX(s)+car.u+side*R(0.7,2.4);
       emitDust(x,s,pathY(s)+R(0,0.35),side*R(0.1,1.4)-(Math.random()<0.25?side*R(0.5,1.5):0),R(0.15,1.5),car.brakeV*R(0.45,1.25),R(0.25,0.85),R(0.16,0.55)*clamp(car.brakeV/9,0.35,1),R(3.5,7.5));
     }
   }
   // a light haze curling off the wheels at speed
   if(car.v>8&&dry>0.4&&Math.random()<dt*(car.v-7)*1.3*dry){
     const side=Math.random()<0.5?-1:1,s=car.s+R(5,9);
-    emitDust(pathX(s)+side*R(1.6,2.8),s,pathY(s),side*R(0.3,1),R(0.1,0.5),car.v*R(0.2,0.5),R(0.25,0.5),0.13,R(1,2));
+    emitDust(pathX(s)+car.u+side*R(1.6,2.8),s,pathY(s),side*R(0.3,1),R(0.1,0.5),car.v*R(0.2,0.5),R(0.25,0.5),0.13,R(1,2));
   }
 }
 
@@ -1425,11 +1447,11 @@ function render(dt){
   const mood=applyMood(s+25);
 
   const eye=1.5;
-  const x=pathX(s)+0.12*Math.sin(s*0.021)+car.roll*0.8,y=pathY(s)+eye+car.y;
+  const x=pathX(s)+car.u+0.12*Math.sin(s*0.021)+car.roll*0.8,y=pathY(s)+eye+car.y+car.lift;
   camera.position.set(x,y,0);
-  look.set(pathX(s+17)+num(s+25,'gaze')*(camera.aspect<1?1:0.45),pathY(s+17)+eye*0.62,-17);
+  look.set(pathX(s+17)+car.u*0.85+car.uv*1.6+num(s+25,'gaze')*(camera.aspect<1?1:0.45),pathY(s+17)+eye*0.62+car.lift*0.6,-17);
   camera.lookAt(look);
-  camera.rotateX(car.pitch);camera.rotateZ(car.roll*0.9);
+  camera.rotateX(car.pitch);camera.rotateZ(car.roll*0.9+car.tilt);
   camera.updateMatrixWorld();
   sky.position.copy(camera.position);
   updateDust(dt,s);
@@ -1497,7 +1519,7 @@ function updateAudio(){
 let idleT=0;
 function poke(){document.body.classList.remove('idle');clearTimeout(idleT);idleT=setTimeout(()=>document.body.classList.add('idle'),4000);}
 // each pedal stays down while a finger (or key) is on it; both can be touched at once
-for(const key of['gas','brake']){const el=document.getElementById(key);
+for(const key of['gas','brake','left','right']){const el=document.getElementById(key);
   const up=()=>{keys[key]=false;el.classList.remove('on');};
   el.addEventListener('pointerdown',e=>{e.preventDefault();el.setPointerCapture(e.pointerId);keys[key]=true;el.classList.add('on');poke();});
   for(const ev of['pointerup','pointercancel','lostpointercapture'])el.addEventListener(ev,up);
@@ -1518,12 +1540,12 @@ function setSky(mode,snap){tod.mode=mode;timeBtn.textContent='Sky: '+mode;if(sna
 timeBtn.addEventListener('click',()=>{setSky(MODES[(MODES.indexOf(tod.mode)+1)%MODES.length]);poke();});
 addEventListener('keydown',e=>{if(e.code==='KeyT'&&!e.repeat)timeBtn.click();});
 document.getElementById('snd').addEventListener('click',e=>{soundOn=!soundOn;if(soundOn&&!audio)audio=makeAudio();audio?.ac.resume();e.target.textContent=soundOn?'Sound on':'Sound off';poke();});
-const KEYMAP={ArrowUp:'gas',KeyW:'gas',ArrowDown:'brake',KeyS:'brake',Space:'brake'};
+const KEYMAP={ArrowLeft:'left',KeyA:'left',ArrowRight:'right',KeyD:'right',ArrowUp:'gas',KeyW:'gas',ArrowDown:'brake',KeyS:'brake',Space:'brake'};
 addEventListener('keydown',e=>{poke();
   if(KEYMAP[e.code]){keys[KEYMAP[e.code]]=true;document.getElementById(KEYMAP[e.code]).classList.add('on');e.preventDefault();}
   else if(e.code==='KeyN')document.getElementById('next').click();});
 addEventListener('keyup',e=>{const k=KEYMAP[e.code];if(k){keys[k]=false;document.getElementById(k).classList.remove('on');e.preventDefault();}});
-addEventListener('blur',()=>{keys.gas=keys.brake=false;});
+addEventListener('blur',()=>{for(const k in keys){keys[k]=false;document.getElementById(k).classList.remove('on');}});
 addEventListener('pointerdown',poke);
 
 /* ───────────────────────── fullscreen ───────────────────────── */
@@ -1566,7 +1588,7 @@ async function boot(){
   makeWater();makeDust();makeMotes();
   resize();addEventListener('resize',resize);
   updateChunks(car.s);
-  const done=()=>{const l=document.getElementById('load');l.style.opacity=0;setTimeout(()=>l.remove(),900);poke();if(!MANUAL)say('Hold GAS to drive',6000);};
+  const done=()=>{const l=document.getElementById('load');l.style.opacity=0;setTimeout(()=>l.remove(),900);poke();if(!MANUAL)say('Hold GAS to drive, arrows to steer',6000);};
   window.__game={car,keys,SEG,dust,renderer,tod,sky:m=>setSky(m,true),clock:t=>{tod.mode='Auto';tod.clock=t;updateTod(0,true);},
     at(s){car.s=s;dust.p.forEach(p=>p.age=p.life=0);},
     step(dt,n=1){for(let i=0;i<n;i++){step(dt);updateDust(dt,car.s);U.time.value+=dt;}},
