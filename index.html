@@ -4,6 +4,11 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
 <title>Dirt Road Drive</title>
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="Dirt Road">
+<link rel="apple-touch-icon" href="icon.png">
 <style>
   html,body{margin:0;height:100%;overflow:hidden;background:#0b0d0c;touch-action:none;
     font-family:system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;-webkit-user-select:none;user-select:none}
@@ -15,6 +20,7 @@
   .pedal{pointer-events:auto;border-width:2px;font-size:13px;letter-spacing:.14em;display:flex;align-items:flex-end;justify-content:center;padding:0 0 14px;
     background:repeating-linear-gradient(to bottom,rgba(255,255,255,.14) 0 4px,transparent 4px 14px),rgba(10,12,10,.34);transform-origin:50% 100%;transition:transform .08s}
   #top button,.pedal{-webkit-touch-callout:none}
+  #top button[hidden]{display:none}
   button.pedal{border-radius:22px}
   button#gas{width:88px;height:138px}
   button#brake{width:112px;height:96px}
@@ -57,6 +63,13 @@
   body.titling #settings{z-index:7;top:auto;bottom:calc(10px + env(safe-area-inset-bottom));right:50%;transform:translateX(50%)}
   @media (max-height:520px){#title{gap:8px;padding-bottom:14px}#titleBtns{flex-direction:row}#drive{height:48px;width:170px}}
   #settings .note{margin:10px 0 0;font-size:11px;opacity:.55;text-align:center}
+  #iosfs{position:fixed;left:50%;top:50%;transform:translate(-50%,-50%);z-index:8;width:min(300px,calc(100vw - 40px));box-sizing:border-box;max-height:90vh;overflow:auto;
+    padding:18px 20px;border-radius:18px;background:rgba(20,17,12,.94);color:#f4ecda;font-size:14px;line-height:1.5}
+  #iosfs[hidden]{display:none}
+  #iosfs h2{margin:0 0 8px;font-size:16px}
+  #iosfs p{margin:8px 0}
+  #iosfs ol{margin:8px 0;padding-left:20px}
+  #iosfs button{display:block;margin:12px auto 0;height:38px;padding:0 22px}
 </style>
 </head>
 <body>
@@ -65,6 +78,12 @@
 <div id="title" hidden>
   <p id="tagline">Seventeen quiet roads to wander</p>
   <div id="titleBtns"><button id="drive">Drive</button><button id="titleSettings">Settings</button></div>
+</div>
+<div id="iosfs" role="dialog" aria-label="Full screen on iPhone" hidden>
+  <h2>Full screen on iPhone</h2>
+  <p>iPhone does not let web pages go full screen, but you can add the game to your Home Screen:</p>
+  <ol><li>Open this page in Safari.</li><li>Tap the Share button (you may find it under <b>&#8943;</b>).</li><li>Choose <b>Add to Home Screen</b>, then <b>Add</b>.</li><li>Open Dirt Road from its new icon.</li></ol>
+  <button>Got it</button>
 </div>
 <div id="load">Laying down the road…</div>
 <div id="place" class="hud"></div>
@@ -2200,7 +2219,7 @@ for(const key of['gas','brake']){const el=document.getElementById(key);
 // steering: slide any finger that is down, wherever it started (a pedal included), without lifting it
 const fingers=new Map();
 const view=renderer.domElement;
-addEventListener('pointerdown',e=>{if(titling||e.button>0||e.target.closest('#top,#menu,#settings'))return;
+addEventListener('pointerdown',e=>{if(titling||e.button>0||e.target.closest('#top,#menu,#settings,#iosfs'))return;
   fingers.set(e.pointerId,{x:e.clientX,slack:e.target.closest('.pedal')?10:0});});   // a little slack so a thumb rolling on a pedal doesn't wander
 addEventListener('pointermove',e=>{const f=fingers.get(e.pointerId);if(!f)return;
   let dx=e.clientX-f.x;f.x=e.clientX;
@@ -2275,8 +2294,13 @@ function firstGesture(e){
   if(!isFS()&&!(e.target&&e.target.id==='full'))setFS(true);
 }
 addEventListener('pointerup',firstGesture,true);addEventListener('keydown',firstGesture,true);
+// iPhone has no full screen for pages: explain Home Screen instead, and hide the button once opened from there
+const iosCard=document.getElementById('iosfs');
+if(!reqFS&&(navigator.standalone===true||matchMedia('(display-mode: standalone)').matches))fullBtn.hidden=true;
+iosCard.querySelector('button').addEventListener('click',()=>iosCard.hidden=true);
+renderer.domElement.addEventListener('pointerdown',()=>iosCard.hidden=true);
 fullBtn.addEventListener('click',()=>{autoFS=false;prefs.full=!isFS();savePrefs();poke();
-  if(!reqFS){say('This browser does not support fullscreen');return;}
+  if(!reqFS){iosCard.hidden=!iosCard.hidden;menu.hidden=true;panel.hidden=true;return;}
   setFS(!isFS());});
 addEventListener('keydown',e=>{if(e.code==='KeyF'&&!e.repeat&&reqFS){prefs.full=!isFS();savePrefs();setFS(!isFS());}});
 for(const ev of['fullscreenchange','webkitfullscreenchange'])document.addEventListener(ev,()=>{
