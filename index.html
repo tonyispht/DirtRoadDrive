@@ -552,14 +552,16 @@ const PRESETS={
   High:  {pr:1.8, floor:0.85,msaa:4,shadow:2048,dens:1,   life:1,  rays:1},
 };
 const STORE='dirtroaddrive.settings',OLD_STORE='backroads.settings';
-const prefs={q:'Medium',sky:'Auto',sound:true,music:true,full:true,top:25};   // top speed in mph
+const prefs={q:'Medium',sky:'Auto',sound:true,music:true,full:true,topMph:20};   // top speed in mph
 try{const got=JSON.parse(localStorage.getItem(STORE)||JSON.stringify({...JSON.parse(localStorage.getItem(OLD_STORE)||'{}'),sound:true})||'{}');
   if(PRESETS[got.q])prefs.q=got.q;
   if(['Auto','Day','Dusk','Night','Aurora'].includes(got.sky))prefs.sky=got.sky;
   if(typeof got.sound==='boolean')prefs.sound=got.sound;
   if(typeof got.music==='boolean')prefs.music=got.music;
   if(typeof got.full==='boolean')prefs.full=got.full;
-  if(Number.isFinite(got.top)&&got.top>=1&&got.top<=999)prefs.top=Math.round(got.top);
+  // `top` is the earlier name, saved while the default was 25: a 25 there was not the player's own choice
+  const mph=got.topMph??(got.top===25?undefined:got.top);
+  if(Number.isFinite(mph)&&mph>=1&&mph<=999)prefs.topMph=Math.round(mph);
 }catch(e){/* storage can be blocked: the choices then last for this visit only */}
 const savePrefs=()=>{try{localStorage.setItem(STORE,JSON.stringify(prefs));}catch(e){}};
 let GFX=PRESETS[prefs.q];
@@ -1923,7 +1925,7 @@ const keys={gas:false,brake:false,left:false,right:false};
 function step(dt){
   car.t+=dt;tod.clock+=dt;
   const prev=car.v;
-  const top=prefs.top/2.237,punch=Math.max(1,top/24);
+  const top=prefs.topMph/2.237,punch=Math.max(1,top/24);
   if(titling&&titleLeave===0){car.v+=(Math.min(5,top)-car.v)*Math.min(1,dt*1.5);car.held=0;car.aim=0;}
   else if(keys.brake){
     // a dab eases off; holding it stamps on the brake and throws up the dust
@@ -2255,16 +2257,16 @@ function paintSettings(){
 }
 const topInput=document.getElementById('topSpeed');
 function setTop(v){
-  if(Number.isFinite(v)&&v>0){prefs.top=Math.round(clamp(v,1,999));savePrefs();}
-  topInput.value=prefs.top;       // anything that is not a number goes back to what it was
+  if(Number.isFinite(v)&&v>0){prefs.topMph=Math.round(clamp(v,1,999));savePrefs();}
+  topInput.value=prefs.topMph;       // anything that is not a number goes back to what it was
 }
-topInput.value=prefs.top;
+topInput.value=prefs.topMph;
 topInput.addEventListener('change',()=>setTop(parseFloat(topInput.value)));
 topInput.addEventListener('focus',()=>topInput.select());
 // typing a number must not also drive the car or trigger shortcuts
 for(const ev of['keydown','keyup'])topInput.addEventListener(ev,e=>{e.stopPropagation();if(ev==='keydown'&&e.key==='Enter')topInput.blur();});
-document.getElementById('slower').addEventListener('click',()=>setTop(Math.max(1,prefs.top-5)));
-document.getElementById('faster').addEventListener('click',()=>setTop(prefs.top+5));
+document.getElementById('slower').addEventListener('click',()=>setTop(Math.max(1,prefs.topMph-5)));
+document.getElementById('faster').addEventListener('click',()=>setTop(prefs.topMph+5));
 function setSky(mode,snap){tod.mode=mode;prefs.sky=mode;savePrefs();paintSettings();if(snap)updateTod(0,true);}
 function setQuality(q){
   if(!PRESETS[q])return;prefs.q=q;GFX=PRESETS[q];savePrefs();paintSettings();
