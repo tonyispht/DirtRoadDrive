@@ -1,0 +1,13 @@
+Sound recordings used in Dirt Road Drive
+Taken from the Stunt Rally 3 project (https://github.com/stuntrally/stuntrally3, data/sounds).
+Each clip was converted to mono MP3 and, for loops, trimmed, crossfaded and level matched.
+
+Engine (b-v8-1..3): CryHam, CC BY 4.0
+Splashes and mud hit (water1..3, mud1): CGEffex, "large splashes", CC BY 4.0, https://freesound.org/people/CGEffex/sounds/98335/
+Wading and wet mud (water_cont, mud_cont): JustinBW, CC BY 4.0, https://freesound.org/people/JustinBW/sounds/70206/ and /70207/
+Stone hits (terrain1, terrain2): Halleck, CC BY 4.0, https://freesound.org/people/Halleck/sounds/121643/
+Gravel, grass and bumps (gravel_05, gravel_10, grass_10, bump_*): from VDrift via Stunt Rally.
+  Listed as CC BY-SA 3.0 in the pack at https://opengameart.org/node/37407
+
+CC BY 4.0: https://creativecommons.org/licenses/by/4.0/
+CC BY-SA 3.0: https://creativecommons.org/licenses/by-sa/3.0/
