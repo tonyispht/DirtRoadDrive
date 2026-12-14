@@ -10,14 +10,22 @@
   canvas{display:block;width:100vw;height:100vh;height:100dvh}
   .hud{position:fixed;transition:opacity .8s;color:#fff;text-shadow:0 1px 4px rgba(0,0,0,.6)}
   body.idle .hud{opacity:.45}
-  #bar{left:50%;transform:translateX(-50%);bottom:calc(14px + env(safe-area-inset-bottom));display:flex;gap:10px;align-items:center}
+  #bar{left:0;right:0;bottom:calc(16px + env(safe-area-inset-bottom));display:flex;justify-content:space-between;align-items:flex-end;
+    padding:0 calc(18px + env(safe-area-inset-right)) 0 calc(18px + env(safe-area-inset-left));pointer-events:none}
+  .pedal{pointer-events:auto;border-width:2px;font-size:13px;letter-spacing:.14em;display:flex;align-items:flex-end;justify-content:center;padding:0 0 14px;
+    background:repeating-linear-gradient(to bottom,rgba(255,255,255,.14) 0 4px,transparent 4px 14px),rgba(10,12,10,.34);transform-origin:50% 100%;transition:transform .08s}
+  #top button,.pedal{-webkit-touch-callout:none}
+  button.pedal{border-radius:22px}
+  button#gas{width:88px;height:138px}
+  button#brake{width:112px;height:96px}
+  button.pedal:active,button.pedal.on{transform:scaleY(.93);background-color:rgba(255,255,255,.28)}
   #top{right:8px;top:calc(10px + env(safe-area-inset-top));display:flex;gap:5px;white-space:nowrap}
   #place{left:16px;top:calc(58px + env(safe-area-inset-top));font-size:13px;letter-spacing:.06em;opacity:.85;pointer-events:none}
   button{appearance:none;border:1px solid rgba(255,255,255,.35);background:rgba(10,12,10,.34);color:#fff;border-radius:999px;
     font:500 15px/1 inherit;font-family:inherit;min-width:56px;height:56px;padding:0 16px;backdrop-filter:blur(6px);-webkit-backdrop-filter:blur(6px);touch-action:none}
   button:active,button.on{background:rgba(255,255,255,.28)}
   #top button{height:36px;font-size:12px;min-width:0;padding:0 11px}
-  #speed{min-width:64px;text-align:center;font-size:26px;font-weight:300;line-height:1}
+  #speed{align-self:flex-end;margin-bottom:10px;min-width:64px;text-align:center;font-size:26px;font-weight:300;line-height:1}
   #speed small{display:block;font-size:10px;letter-spacing:.14em;opacity:.8;margin-top:3px}
   #fade{position:fixed;inset:0;background:#0b0d0c;opacity:0;pointer-events:none;transition:opacity .35s}
   #menu{position:fixed;right:12px;top:calc(54px + env(safe-area-inset-top));max-height:calc(100dvh - 140px);overflow:auto;overscroll-behavior:contain;z-index:3;
@@ -32,16 +40,15 @@
 </head>
 <body>
 <div id="fade"></div>
-<div id="hint">Tap anywhere for fullscreen</div>
+<div id="hint"></div>
 <div id="load">Laying down the road…</div>
 <div id="place" class="hud"></div>
 <div id="top" class="hud"><button id="full" aria-pressed="false">Fullscreen</button><button id="snd">Sound off</button><button id="next">Next</button><button id="roads">Roads</button><button id="time">Sky: Auto</button></div>
 <div id="menu" hidden></div>
 <div id="bar" class="hud">
-  <button id="stop" aria-label="Stop hard">Stop</button>
-  <button id="slow" aria-label="Slow down">&minus;</button>
+  <button id="brake" class="pedal" aria-label="Brake">BRAKE</button>
   <div id="speed"><span id="mph">0</span><small>MPH</small></div>
-  <button id="fast" aria-label="Speed up">+</button>
+  <button id="gas" class="pedal" aria-label="Gas">GAS</button>
 </div>
 
 <script type="module">
@@ -1272,19 +1279,21 @@ function resize(){
 }
 
 /* ───────────────────────── driving ───────────────────────── */
-const car={s:40,v:0,target:9,hard:false,y:0,vy:0,roll:0,vr:0,pitch:0,vp:0,acc:0,brakeDust:0,brakeV:0,t:0};
-const keys={fast:false,slow:false};
-function brake(){
-  if(car.v>2.5){car.brakeV=car.v;car.brakeDust=0.9+car.v*0.06;}
-  car.hard=true;car.target=0;
-}
+const car={s:40,v:0,held:0,dusted:false,y:0,vy:0,roll:0,vr:0,pitch:0,vp:0,acc:0,brakeDust:0,brakeV:0,t:0};
+const keys={gas:false,brake:false};
 function step(dt){
   car.t+=dt;tod.clock+=dt;
-  if(keys.fast){car.hard=false;car.target=Math.min(24,Math.max(car.target,car.v)+7*dt);}
-  if(keys.slow){car.hard=false;car.target=Math.max(0,Math.min(car.target,car.v+1)-8*dt);}
   const prev=car.v;
-  if(car.v<car.target)car.v=Math.min(car.target,car.v+(2.2+1.6*(1-car.v/24))*dt);
-  else car.v=Math.max(car.target,car.v-(car.hard?11:keys.slow?4.5:2.2)*dt);
+  if(keys.brake){
+    // a dab eases off; holding it stamps on the brake and throws up the dust
+    car.held+=dt;
+    if(!car.dusted&&car.held>0.28&&car.v>5){car.dusted=true;car.brakeV=car.v;car.brakeDust=0.9+car.v*0.06;}
+    car.v=Math.max(0,car.v-lerp(3.5,11,smooth(0.1,0.42,car.held))*dt);
+  }else{
+    car.held=0;car.dusted=false;
+    if(keys.gas)car.v=Math.min(24,car.v+(2.6+2.4*(1-car.v/24))*dt);
+    else car.v=Math.max(0,car.v-(0.55+car.v*0.035)*dt);   // coasting
+  }
   car.acc=lerp(car.acc,(car.v-prev)/Math.max(dt,1e-3),Math.min(1,dt*9));
   const ds=car.v*dt;car.s+=ds;
 
@@ -1479,7 +1488,7 @@ function makeAudio(){
 function updateAudio(){
   if(!audio)return;const t=audio.ac.currentTime,k=clamp(car.v/20),on=soundOn?1:0;
   audio.rumble.g.gain.setTargetAtTime(on*Math.min(1,car.v/5)*(0.25+k*0.35),t,0.1);
-  audio.crunch.g.gain.setTargetAtTime(on*Math.min(1,car.v/4)*(0.10+k*0.22+(car.hard&&car.v>1?0.35:0)),t,0.06);
+  audio.crunch.g.gain.setTargetAtTime(on*Math.min(1,car.v/4)*(0.10+k*0.22+(keys.brake&&car.v>1?0.35:0)),t,0.06);
   audio.crunch.src.playbackRate.setTargetAtTime(0.45+k*1.1,t,0.1);
   audio.wind.g.gain.setTargetAtTime(on*(0.05+k*k*0.28),t,0.3);
 }
@@ -1487,14 +1496,13 @@ function updateAudio(){
 /* ───────────────────────── input ───────────────────────── */
 let idleT=0;
 function poke(){document.body.classList.remove('idle');clearTimeout(idleT);idleT=setTimeout(()=>document.body.classList.add('idle'),4000);}
-function hold(id,key){const el=document.getElementById(id);
-  el.addEventListener('pointerdown',e=>{e.preventDefault();el.setPointerCapture(e.pointerId);keys[key]=true;
-    // a tap always makes a noticeable change
-    car.hard=false;car.target=clamp(car.target+(key==='fast'?1.8:-2.2),0,24);poke();});
-  for(const ev of['pointerup','pointercancel','lostpointercapture'])el.addEventListener(ev,()=>keys[key]=false);
+// each pedal stays down while a finger (or key) is on it; both can be touched at once
+for(const key of['gas','brake']){const el=document.getElementById(key);
+  const up=()=>{keys[key]=false;el.classList.remove('on');};
+  el.addEventListener('pointerdown',e=>{e.preventDefault();el.setPointerCapture(e.pointerId);keys[key]=true;el.classList.add('on');poke();});
+  for(const ev of['pointerup','pointercancel','lostpointercapture'])el.addEventListener(ev,up);
+  el.addEventListener('contextmenu',e=>e.preventDefault());
 }
-hold('fast','fast');hold('slow','slow');
-document.getElementById('stop').addEventListener('pointerdown',e=>{e.preventDefault();brake();poke();});
 const menu=document.getElementById('menu'),fadeEl=document.getElementById('fade');
 function goTo(k){ // drive on to stretch k of the loop
   fadeEl.style.opacity=1;menu.hidden=true;
@@ -1510,12 +1518,12 @@ function setSky(mode,snap){tod.mode=mode;timeBtn.textContent='Sky: '+mode;if(sna
 timeBtn.addEventListener('click',()=>{setSky(MODES[(MODES.indexOf(tod.mode)+1)%MODES.length]);poke();});
 addEventListener('keydown',e=>{if(e.code==='KeyT'&&!e.repeat)timeBtn.click();});
 document.getElementById('snd').addEventListener('click',e=>{soundOn=!soundOn;if(soundOn&&!audio)audio=makeAudio();audio?.ac.resume();e.target.textContent=soundOn?'Sound on':'Sound off';poke();});
+const KEYMAP={ArrowUp:'gas',KeyW:'gas',ArrowDown:'brake',KeyS:'brake',Space:'brake'};
 addEventListener('keydown',e=>{poke();
-  if(e.code==='ArrowUp'||e.code==='KeyW'){keys.fast=true;e.preventDefault();}
-  else if(e.code==='ArrowDown'||e.code==='KeyS'){keys.slow=true;e.preventDefault();}
-  else if(e.code==='Space'){brake();e.preventDefault();}
+  if(KEYMAP[e.code]){keys[KEYMAP[e.code]]=true;document.getElementById(KEYMAP[e.code]).classList.add('on');e.preventDefault();}
   else if(e.code==='KeyN')document.getElementById('next').click();});
-addEventListener('keyup',e=>{if(e.code==='ArrowUp'||e.code==='KeyW')keys.fast=false;if(e.code==='ArrowDown'||e.code==='KeyS')keys.slow=false;});
+addEventListener('keyup',e=>{const k=KEYMAP[e.code];if(k){keys[k]=false;document.getElementById(k).classList.remove('on');e.preventDefault();}});
+addEventListener('blur',()=>{keys.gas=keys.brake=false;});
 addEventListener('pointerdown',poke);
 
 /* ───────────────────────── fullscreen ───────────────────────── */
@@ -1558,8 +1566,8 @@ async function boot(){
   makeWater();makeDust();makeMotes();
   resize();addEventListener('resize',resize);
   updateChunks(car.s);
-  const done=()=>{const l=document.getElementById('load');l.style.opacity=0;setTimeout(()=>l.remove(),900);poke();if(autoFS&&!MANUAL)say('Tap anywhere for fullscreen',5000);};
-  window.__game={car,brake,keys,SEG,dust,renderer,tod,sky:m=>setSky(m,true),clock:t=>{tod.mode='Auto';tod.clock=t;updateTod(0,true);},
+  const done=()=>{const l=document.getElementById('load');l.style.opacity=0;setTimeout(()=>l.remove(),900);poke();if(!MANUAL)say('Hold GAS to drive',6000);};
+  window.__game={car,keys,SEG,dust,renderer,tod,sky:m=>setSky(m,true),clock:t=>{tod.mode='Auto';tod.clock=t;updateTod(0,true);},
     at(s){car.s=s;dust.p.forEach(p=>p.age=p.life=0);},
     step(dt,n=1){for(let i=0;i<n;i++){step(dt);updateDust(dt,car.s);U.time.value+=dt;}},
     draw(){render(1/60);return renderer.info.render;}};
