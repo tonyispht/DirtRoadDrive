@@ -75,6 +75,8 @@
   #topSpeed{flex:1;min-width:0;height:36px;box-sizing:border-box;border-radius:999px;border:1px solid rgba(255,255,255,.28);background:rgba(0,0,0,.4);color:#fff;
     font:600 16px system-ui,sans-serif;text-align:center;-webkit-user-select:text;user-select:text;touch-action:manipulation;-moz-appearance:textfield;appearance:textfield}
   #topSpeed::-webkit-inner-spin-button,#topSpeed::-webkit-outer-spin-button{-webkit-appearance:none;margin:0}
+  #fps{position:fixed;left:16px;top:calc(80px + env(safe-area-inset-top));z-index:2;font-size:13px;font-variant-numeric:tabular-nums;color:#fff;text-shadow:0 1px 4px rgba(0,0,0,.8);pointer-events:none}
+  #fps[hidden],body.titling #fps{display:none}
 </style>
 </head>
 <body>
@@ -92,6 +94,7 @@
 </div>
 <div id="load">Laying down the road…</div>
 <div id="place" class="hud"></div>
+<div id="fps" hidden>-- FPS</div>
 <div id="top" class="hud"><button id="full" aria-pressed="false">Fullscreen</button><button id="next">Next</button><button id="roads">Roads</button>
   <button id="gear">Settings</button>
 </div>
@@ -103,10 +106,12 @@
 </div>
 
 <div id="settings" hidden>
+  <div class="row"><span>Auto drive</span><div class="seg" data-key="auto"><button>Off</button><button>On</button></div></div>
   <div class="row"><span>Top speed (mph)</span><div class="speed"><button id="slower" aria-label="Slower">&minus;</button><input id="topSpeed" type="number" inputmode="numeric" min="1" max="999" aria-label="Top speed in miles per hour"><button id="faster" aria-label="Faster">+</button></div></div>
   <div class="row"><span>Graphics</span><div class="seg" data-key="q"><button>Low</button><button>Medium</button><button>High</button></div></div>
   <div class="row"><span>Sky</span><div class="seg" data-key="sky"><button>Auto</button><button>Day</button><button>Dusk</button><button>Night</button><button>Aurora</button></div></div>
   <div class="row"><span>Music</span><div class="seg" data-key="music"><button>Off</button><button>On</button></div></div>
+  <div class="row"><span>Show FPS</span><div class="seg" data-key="fps"><button>Off</button><button>On</button></div></div>
   <div class="row"><span>Engine and wind</span><div class="seg" data-key="sound"><button>Off</button><button>On</button></div></div>
   <p class="note">Visits are counted anonymously.</p>
 </div>
@@ -552,13 +557,15 @@ const PRESETS={
   High:  {pr:1.8, floor:0.85,msaa:4,shadow:2048,dens:1,   life:1,  rays:1},
 };
 const STORE='dirtroaddrive.settings',OLD_STORE='backroads.settings';
-const prefs={q:'Medium',sky:'Auto',sound:true,music:true,full:true,topMph:20};   // top speed in mph
+const prefs={q:'Medium',sky:'Auto',sound:true,music:true,full:true,topMph:20,fps:false,auto:false};   // top speed in mph
 try{const got=JSON.parse(localStorage.getItem(STORE)||JSON.stringify({...JSON.parse(localStorage.getItem(OLD_STORE)||'{}'),sound:true})||'{}');
   if(PRESETS[got.q])prefs.q=got.q;
   if(['Auto','Day','Dusk','Night','Aurora'].includes(got.sky))prefs.sky=got.sky;
   if(typeof got.sound==='boolean')prefs.sound=got.sound;
   if(typeof got.music==='boolean')prefs.music=got.music;
   if(typeof got.full==='boolean')prefs.full=got.full;
+  if(typeof got.fps==='boolean')prefs.fps=got.fps;
+  if(typeof got.auto==='boolean')prefs.auto=got.auto;
   // `top` is the earlier name, saved while the default was 25: a 25 there was not the player's own choice
   const mph=got.topMph??(got.top===25?undefined:got.top);
   if(Number.isFinite(mph)&&mph>=1&&mph<=999)prefs.topMph=Math.round(mph);
@@ -1863,7 +1870,7 @@ function showTitle(){
 function startDrive(){
   if(!titling||titleLeave>0)return;
   titleLeave=0.001;panel.hidden=true;document.getElementById('title').classList.add('gone');document.body.classList.remove('titling');
-  poke();say('Hold GAS to drive, slide your finger to steer',6000);
+  poke();say(prefs.auto?'Auto drive is on. Hold BRAKE to stop':'Hold GAS to drive, slide your finger to steer',6000);
 }
 document.getElementById('drive').addEventListener('click',startDrive);
 document.getElementById('titleSettings').addEventListener('click',()=>{panel.hidden=!panel.hidden;});
@@ -1935,7 +1942,7 @@ function step(dt){
   }else{
     car.held=0;car.dusted=false;
     if(car.v>top)car.v=Math.max(top,car.v-(4+(car.v-top)*0.6)*dt);   // the limit was just lowered: ease down
-    else if(keys.gas)car.v=Math.min(top,car.v+(2.6+2.4*Math.max(0,1-car.v/24))*punch*dt);
+    else if(keys.gas||prefs.auto)car.v=Math.min(top,car.v+(2.6+2.4*Math.max(0,1-car.v/24))*punch*dt);
     else car.v=Math.max(0,car.v-(0.55+car.v*0.035)*dt);   // coasting
   }
   car.acc=lerp(car.acc,(car.v-prev)/Math.max(dt,1e-3),Math.min(1,dt*9));
@@ -1947,6 +1954,9 @@ function step(dt){
   const env=envAt(car.s),lim=env.hw+0.1-0.85*Math.max(featW(car.s,'bridge'),featW(car.s+9,'bridge')),dir=(keys.right?1:0)-(keys.left?1:0);
   const roll=Math.min(1,car.v/5);                 // how freely it can move sideways
   car.aim=car.v>0?clamp(car.aim+dir*1.9*roll*dt,-lim,lim):car.u;
+  // auto drive drifts back to the middle of the road, a moment after you stop steering
+  if(dir)car.steered=car.t;
+  if(prefs.auto&&!titling&&car.v>0&&car.t-(car.steered??-99)>2.5)car.aim=lerp(car.aim,0,Math.min(1,dt*0.8*roll));
   car.uv=lerp(car.uv,clamp((car.aim-car.u)*4,-3.2*roll,3.2*roll),Math.min(1,dt*8));
   if(car.v<=0)car.uv=0;
   car.u=clamp(car.u+car.uv*dt,-lim,lim);car.aim=clamp(car.aim,-lim,lim);
@@ -2236,7 +2246,7 @@ addEventListener('pointermove',e=>{const f=fingers.get(e.pointerId);if(!f)return
   let dx=e.clientX-f.x;f.x=e.clientX;
   if(f.slack>0){const use=Math.min(f.slack,Math.abs(dx));f.slack-=use;dx-=Math.sign(dx)*use;}
   // about 55% of the screen width (at most 340px) takes you from one edge to the other
-  if(car.v>0)car.aim=clamp(car.aim+dx*5/Math.min(340,innerWidth*0.55),-3,3);});
+  if(car.v>0){car.aim=clamp(car.aim+dx*5/Math.min(340,innerWidth*0.55),-3,3);if(dx)car.steered=car.t;}});
 for(const ev of['pointerup','pointercancel'])addEventListener(ev,e=>fingers.delete(e.pointerId));
 addEventListener('blur',()=>fingers.clear());
 view.addEventListener('contextmenu',e=>e.preventDefault());
@@ -2252,7 +2262,7 @@ document.getElementById('next').addEventListener('click',()=>{
   const n=BIOMES.length,i=Math.floor(car.s/SEG);goTo(((i+segOffset+1)%n+n)%n);poke();});
 const MODES=['Auto','Day','Dusk','Night','Aurora'],panel=document.getElementById('settings');
 function paintSettings(){
-  const now={q:prefs.q,sky:tod.mode,sound:prefs.sound?'On':'Off',music:prefs.music?'On':'Off'};
+  const now={q:prefs.q,sky:tod.mode,sound:prefs.sound?'On':'Off',music:prefs.music?'On':'Off',fps:prefs.fps?'On':'Off',auto:prefs.auto?'On':'Off'};
   for(const seg of panel.querySelectorAll('.seg'))for(const b of seg.children)b.setAttribute('aria-pressed',b.textContent===now[seg.dataset.key]);
 }
 const topInput=document.getElementById('topSpeed');
@@ -2267,6 +2277,10 @@ topInput.addEventListener('focus',()=>topInput.select());
 for(const ev of['keydown','keyup'])topInput.addEventListener(ev,e=>{e.stopPropagation();if(ev==='keydown'&&e.key==='Enter')topInput.blur();});
 document.getElementById('slower').addEventListener('click',()=>setTop(Math.max(1,prefs.topMph-5)));
 document.getElementById('faster').addEventListener('click',()=>setTop(prefs.topMph+5));
+const fpsEl=document.getElementById('fps');
+fpsEl.hidden=!prefs.fps;
+function setFps(on){prefs.fps=on;fpsEl.hidden=!on;fpsEl.textContent='-- FPS';savePrefs();paintSettings();}
+function setAuto(on){prefs.auto=on;car.steered=-99;savePrefs();paintSettings();}
 function setSky(mode,snap){tod.mode=mode;prefs.sky=mode;savePrefs();paintSettings();if(snap)updateTod(0,true);}
 function setQuality(q){
   if(!PRESETS[q])return;prefs.q=q;GFX=PRESETS[q];savePrefs();paintSettings();
@@ -2279,7 +2293,7 @@ function setSound(on){
   if(on)audio.ac.resume();
 }
 panel.addEventListener('click',e=>{const b=e.target.closest('.seg button');if(!b)return;const key=b.parentElement.dataset.key,v=b.textContent;
-  if(key==='q')setQuality(v);else if(key==='sky')setSky(v);else if(key==='music')setMusic(v==='On');else setSound(v==='On');poke();});
+  if(key==='q')setQuality(v);else if(key==='sky')setSky(v);else if(key==='music')setMusic(v==='On');else if(key==='fps')setFps(v==='On');else if(key==='auto')setAuto(v==='On');else setSound(v==='On');poke();});
 document.getElementById('gear').addEventListener('click',()=>{panel.hidden=!panel.hidden;menu.hidden=true;poke();});
 document.getElementById('roads').addEventListener('click',()=>{panel.hidden=true;});
 renderer.domElement.addEventListener('pointerdown',()=>panel.hidden=true);
@@ -2363,11 +2377,14 @@ async function boot(){
     step(dt,n=1){for(let i=0;i<n;i++){step(dt);updateDust(dt,car.s);U.time.value+=dt;}},
     draw(){render(1/60);return renderer.info.render;}};
   if(MANUAL){car.v=9;render(1/60);done();window.__ready=true;return;}
-  let last=performance.now(),acc=0,frames=0;
+  let last=performance.now(),acc=0,frames=0,fpsFrom=last,fpsCount=0;
   render(1/60);done();
   const loop=now=>{
     const raw=(now-last)/1000;last=now;const dt=Math.min(raw,0.05);
     step(dt);render(dt);updateAudio();
+    // frames actually drawn, averaged over half a second so the number can be read
+    fpsCount++;
+    if(now-fpsFrom>=500){if(prefs.fps)fpsEl.textContent=(fpsCount*1000/(now-fpsFrom)).toFixed(fpsCount*1000/(now-fpsFrom)<10?1:0)+' FPS';fpsFrom=now;fpsCount=0;}
     // keep the frame rate smooth by trading a little resolution
     if(raw<0.25){acc+=raw;frames++;}
     if(acc>2.5){const avg=acc/frames;acc=0;frames=0;
