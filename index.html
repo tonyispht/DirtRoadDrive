@@ -70,6 +70,11 @@
   #iosfs p{margin:8px 0}
   #iosfs ol{margin:8px 0;padding-left:20px}
   #iosfs button{display:block;margin:12px auto 0;height:38px;padding:0 22px}
+  #settings .speed{display:flex;gap:4px}
+  #settings .speed button{flex:0 0 58px;font-size:20px}
+  #topSpeed{flex:1;min-width:0;height:36px;box-sizing:border-box;border-radius:999px;border:1px solid rgba(255,255,255,.28);background:rgba(0,0,0,.4);color:#fff;
+    font:600 16px system-ui,sans-serif;text-align:center;-webkit-user-select:text;user-select:text;touch-action:manipulation;-moz-appearance:textfield;appearance:textfield}
+  #topSpeed::-webkit-inner-spin-button,#topSpeed::-webkit-outer-spin-button{-webkit-appearance:none;margin:0}
 </style>
 </head>
 <body>
@@ -98,6 +103,7 @@
 </div>
 
 <div id="settings" hidden>
+  <div class="row"><span>Top speed (mph)</span><div class="speed"><button id="slower" aria-label="Slower">&minus;</button><input id="topSpeed" type="number" inputmode="numeric" min="1" max="999" aria-label="Top speed in miles per hour"><button id="faster" aria-label="Faster">+</button></div></div>
   <div class="row"><span>Graphics</span><div class="seg" data-key="q"><button>Low</button><button>Medium</button><button>High</button></div></div>
   <div class="row"><span>Sky</span><div class="seg" data-key="sky"><button>Auto</button><button>Day</button><button>Dusk</button><button>Night</button><button>Aurora</button></div></div>
   <div class="row"><span>Music</span><div class="seg" data-key="music"><button>Off</button><button>On</button></div></div>
@@ -546,13 +552,14 @@ const PRESETS={
   High:  {pr:1.8, floor:0.85,msaa:4,shadow:2048,dens:1,   life:1,  rays:1},
 };
 const STORE='dirtroaddrive.settings',OLD_STORE='backroads.settings';
-const prefs={q:'Medium',sky:'Auto',sound:true,music:true,full:true};
+const prefs={q:'Medium',sky:'Auto',sound:true,music:true,full:true,top:25};   // top speed in mph
 try{const got=JSON.parse(localStorage.getItem(STORE)||JSON.stringify({...JSON.parse(localStorage.getItem(OLD_STORE)||'{}'),sound:true})||'{}');
   if(PRESETS[got.q])prefs.q=got.q;
   if(['Auto','Day','Dusk','Night','Aurora'].includes(got.sky))prefs.sky=got.sky;
   if(typeof got.sound==='boolean')prefs.sound=got.sound;
   if(typeof got.music==='boolean')prefs.music=got.music;
   if(typeof got.full==='boolean')prefs.full=got.full;
+  if(Number.isFinite(got.top)&&got.top>=1&&got.top<=999)prefs.top=Math.round(got.top);
 }catch(e){/* storage can be blocked: the choices then last for this visit only */}
 const savePrefs=()=>{try{localStorage.setItem(STORE,JSON.stringify(prefs));}catch(e){}};
 let GFX=PRESETS[prefs.q];
@@ -1916,15 +1923,17 @@ const keys={gas:false,brake:false,left:false,right:false};
 function step(dt){
   car.t+=dt;tod.clock+=dt;
   const prev=car.v;
-  if(titling&&titleLeave===0){car.v+=(5-car.v)*Math.min(1,dt*1.5);car.held=0;car.aim=0;}
+  const top=prefs.top/2.237,punch=Math.max(1,top/24);
+  if(titling&&titleLeave===0){car.v+=(Math.min(5,top)-car.v)*Math.min(1,dt*1.5);car.held=0;car.aim=0;}
   else if(keys.brake){
     // a dab eases off; holding it stamps on the brake and throws up the dust
     car.held+=dt;
-    if(!car.dusted&&car.held>0.28&&car.v>5){car.dusted=true;car.brakeV=car.v;car.brakeDust=0.9+car.v*0.06;}
-    car.v=Math.max(0,car.v-lerp(3.5,11,smooth(0.1,0.42,car.held))*dt);
+    if(!car.dusted&&car.held>0.28&&car.v>5){car.dusted=true;car.brakeV=car.v;car.brakeDust=Math.min(2.4,0.9+car.v*0.06);}
+    car.v=Math.max(0,car.v-lerp(3.5,11,smooth(0.1,0.42,car.held))*punch*dt);
   }else{
     car.held=0;car.dusted=false;
-    if(keys.gas)car.v=Math.min(24,car.v+(2.6+2.4*(1-car.v/24))*dt);
+    if(car.v>top)car.v=Math.max(top,car.v-(4+(car.v-top)*0.6)*dt);   // the limit was just lowered: ease down
+    else if(keys.gas)car.v=Math.min(top,car.v+(2.6+2.4*Math.max(0,1-car.v/24))*punch*dt);
     else car.v=Math.max(0,car.v-(0.55+car.v*0.035)*dt);   // coasting
   }
   car.acc=lerp(car.acc,(car.v-prev)/Math.max(dt,1e-3),Math.min(1,dt*9));
@@ -2244,6 +2253,18 @@ function paintSettings(){
   const now={q:prefs.q,sky:tod.mode,sound:prefs.sound?'On':'Off',music:prefs.music?'On':'Off'};
   for(const seg of panel.querySelectorAll('.seg'))for(const b of seg.children)b.setAttribute('aria-pressed',b.textContent===now[seg.dataset.key]);
 }
+const topInput=document.getElementById('topSpeed');
+function setTop(v){
+  if(Number.isFinite(v)&&v>0){prefs.top=Math.round(clamp(v,1,999));savePrefs();}
+  topInput.value=prefs.top;       // anything that is not a number goes back to what it was
+}
+topInput.value=prefs.top;
+topInput.addEventListener('change',()=>setTop(parseFloat(topInput.value)));
+topInput.addEventListener('focus',()=>topInput.select());
+// typing a number must not also drive the car or trigger shortcuts
+for(const ev of['keydown','keyup'])topInput.addEventListener(ev,e=>{e.stopPropagation();if(ev==='keydown'&&e.key==='Enter')topInput.blur();});
+document.getElementById('slower').addEventListener('click',()=>setTop(Math.max(1,prefs.top-5)));
+document.getElementById('faster').addEventListener('click',()=>setTop(prefs.top+5));
 function setSky(mode,snap){tod.mode=mode;prefs.sky=mode;savePrefs();paintSettings();if(snap)updateTod(0,true);}
 function setQuality(q){
   if(!PRESETS[q])return;prefs.q=q;GFX=PRESETS[q];savePrefs();paintSettings();
