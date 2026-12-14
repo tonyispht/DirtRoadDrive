@@ -56,6 +56,7 @@
   #titleSettings{height:38px;font-size:12px;letter-spacing:.14em;text-transform:uppercase}
   body.titling #settings{z-index:7;top:auto;bottom:calc(10px + env(safe-area-inset-bottom));right:50%;transform:translateX(50%)}
   @media (max-height:520px){#title{gap:8px;padding-bottom:14px}#titleBtns{flex-direction:row}#drive{height:48px;width:170px}}
+  #settings .note{margin:10px 0 0;font-size:11px;opacity:.55;text-align:center}
 </style>
 </head>
 <body>
@@ -82,6 +83,7 @@
   <div class="row"><span>Sky</span><div class="seg" data-key="sky"><button>Auto</button><button>Day</button><button>Dusk</button><button>Night</button><button>Aurora</button></div></div>
   <div class="row"><span>Music</span><div class="seg" data-key="music"><button>Off</button><button>On</button></div></div>
   <div class="row"><span>Engine and wind</span><div class="seg" data-key="sound"><button>Off</button><button>On</button></div></div>
+  <p class="note">Visits are counted anonymously.</p>
 </div>
 
 <script type="module">
@@ -2279,6 +2281,19 @@ fullBtn.addEventListener('click',()=>{autoFS=false;prefs.full=!isFS();savePrefs(
 addEventListener('keydown',e=>{if(e.code==='KeyF'&&!e.repeat&&reqFS){prefs.full=!isFS();savePrefs();setFS(!isFS());}});
 for(const ev of['fullscreenchange','webkitfullscreenchange'])document.addEventListener(ev,()=>{
   fullBtn.textContent=isFS()?'Exit full':'Fullscreen';fullBtn.setAttribute('aria-pressed',isFS());resize();});
+
+/* ───────────────────────── visit count ───────────────────────── */
+// Tells the owner's stats page that someone opened the game. Sends a random ID kept in this browser
+// (stored scrambled) and the name of the site the visitor came from. The owner's browser is left out.
+function countVisit(){
+  if(location.hostname!=='tonyispht.github.io'||navigator.webdriver)return;
+  let id=null,source='';
+  try{if(localStorage.getItem('adminKey'))return;id=localStorage.getItem('voter');}catch(e){}
+  if(!id){if(!crypto.randomUUID)return;id=crypto.randomUUID();try{localStorage.setItem('voter',id);}catch(e){}}
+  try{const host=new URL(document.referrer).hostname;if(host!==location.hostname)source=host;}catch(e){}
+  fetch('https://ai-showcase-api.tonyispht.workers.dev/api/visit',{method:'POST',body:JSON.stringify({visitor:id,source,site:'dirtroad'}),keepalive:true}).catch(()=>{});
+}
+countVisit();
 
 /* ───────────────────────── boot ───────────────────────── */
 async function boot(){
