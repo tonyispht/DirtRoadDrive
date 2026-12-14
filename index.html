@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
-<title>Backroads</title>
+<title>Dirt Road Drive</title>
 <style>
   html,body{margin:0;height:100%;overflow:hidden;background:#0b0d0c;touch-action:none;
     font-family:system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;-webkit-user-select:none;user-select:none}
@@ -43,11 +43,28 @@
   #settings .seg{display:flex;gap:4px}
   #settings button{flex:1;min-width:0;height:36px;padding:0 2px;font-size:12px;touch-action:pan-y}
   #settings button[aria-pressed="true"]{background:#f2ead8;color:#161512}
+  body.titling .hud,body.titling #hint{display:none !important}
+  #title{position:fixed;inset:0;z-index:4;display:flex;flex-direction:column;justify-content:flex-end;align-items:center;gap:16px;color:#f4ecda;text-align:center;
+    padding:0 20px calc(9vh + env(safe-area-inset-bottom));pointer-events:none;transition:opacity .6s;
+    background:linear-gradient(to bottom,rgba(8,8,6,.34),transparent 45%,transparent 60%,rgba(8,8,6,.55))}
+  #title[hidden]{display:none}
+  #title.gone{opacity:0}
+  #tagline{margin:0;font-size:12px;letter-spacing:.22em;text-transform:uppercase;text-shadow:0 1px 8px rgba(0,0,0,.9)}
+  #titleBtns{display:flex;flex-direction:column;align-items:center;gap:10px;pointer-events:auto}
+  #title.gone #titleBtns{pointer-events:none}
+  #drive{width:210px;height:60px;border-radius:30px;font-size:19px;letter-spacing:.28em;text-transform:uppercase;background:#f2ead8;color:#1a1610;border-color:#f2ead8;font-weight:600}
+  #titleSettings{height:38px;font-size:12px;letter-spacing:.14em;text-transform:uppercase}
+  body.titling #settings{z-index:7;top:auto;bottom:calc(10px + env(safe-area-inset-bottom));right:50%;transform:translateX(50%)}
+  @media (max-height:520px){#title{gap:8px;padding-bottom:14px}#titleBtns{flex-direction:row}#drive{height:48px;width:170px}}
 </style>
 </head>
 <body>
 <div id="fade"></div>
 <div id="hint"></div>
+<div id="title" hidden>
+  <p id="tagline">Seventeen quiet roads to wander</p>
+  <div id="titleBtns"><button id="drive">Drive</button><button id="titleSettings">Settings</button></div>
+</div>
 <div id="load">Laying down the road…</div>
 <div id="place" class="hud"></div>
 <div id="top" class="hud"><button id="full" aria-pressed="false">Fullscreen</button><button id="next">Next</button><button id="roads">Roads</button>
@@ -63,7 +80,8 @@
 <div id="settings" hidden>
   <div class="row"><span>Graphics</span><div class="seg" data-key="q"><button>Low</button><button>Medium</button><button>High</button></div></div>
   <div class="row"><span>Sky</span><div class="seg" data-key="sky"><button>Auto</button><button>Day</button><button>Dusk</button><button>Night</button><button>Aurora</button></div></div>
-  <div class="row"><span>Sound</span><div class="seg" data-key="sound"><button>Off</button><button>On</button></div></div>
+  <div class="row"><span>Music</span><div class="seg" data-key="music"><button>Off</button><button>On</button></div></div>
+  <div class="row"><span>Engine and wind</span><div class="seg" data-key="sound"><button>Off</button><button>On</button></div></div>
 </div>
 
 <script type="module">
@@ -506,12 +524,13 @@ const PRESETS={
   Medium:{pr:1.35,floor:0.65,msaa:4,shadow:1024,dens:0.85,life:1,  rays:1},
   High:  {pr:1.8, floor:0.85,msaa:4,shadow:2048,dens:1,   life:1,  rays:1},
 };
-const STORE='backroads.settings';
-const prefs={q:'Medium',sky:'Auto',sound:false,full:true};
-try{const got=JSON.parse(localStorage.getItem(STORE)||'{}');
+const STORE='dirtroaddrive.settings',OLD_STORE='backroads.settings';
+const prefs={q:'Medium',sky:'Auto',sound:true,music:true,full:true};
+try{const got=JSON.parse(localStorage.getItem(STORE)||JSON.stringify({...JSON.parse(localStorage.getItem(OLD_STORE)||'{}'),sound:true})||'{}');
   if(PRESETS[got.q])prefs.q=got.q;
   if(['Auto','Day','Dusk','Night','Aurora'].includes(got.sky))prefs.sky=got.sky;
   if(typeof got.sound==='boolean')prefs.sound=got.sound;
+  if(typeof got.music==='boolean')prefs.music=got.music;
   if(typeof got.full==='boolean')prefs.full=got.full;
 }catch(e){/* storage can be blocked: the choices then last for this visit only */}
 const savePrefs=()=>{try{localStorage.setItem(STORE,JSON.stringify(prefs));}catch(e){}};
@@ -1711,6 +1730,114 @@ function drawLife(s){
   leafPts.geometry.setDrawRange(0,nl);la.needsUpdate=lc.needsUpdate=true;
 }
 
+/* ───────────────────────── title lettering ───────────────────────── */
+let titling=false,titleLeave=0;
+const titleScene=new THREE.Scene(),titleCam=new THREE.PerspectiveCamera(30,1,1,6000);
+let titleRT=null,letters=[],titleWords=null,titleTwoLines=null;
+// chunky road-sign capitals on a 100-unit-tall grid: [width, outline, holes]
+const GLYPH={
+  B:[70,'M0 0 L44 0 Q70 0 70 27 Q70 45 55 51 Q72 57 72 76 Q72 100 44 100 L0 100 Z',['M24 20 L40 20 Q47 20 47 30 Q47 40 40 40 L24 40 Z','M24 60 L42 60 Q49 60 49 70 Q49 80 42 80 L24 80 Z']],
+  R:[72,'M0 0 L24 0 L24 32 L36 32 L48 0 L74 0 L59 38 Q72 47 72 66 Q72 100 40 100 L0 100 Z',['M24 54 L40 54 Q48 54 48 66 Q48 79 40 79 L24 79 Z']],
+  A:[80,'M0 0 L26 0 L31 22 L49 22 L54 0 L80 0 L54 100 L26 100 Z',['M36 43 L44 43 L40 68 Z']],
+  C:[72,'M72 68 Q68 101 38 101 Q0 101 0 50 Q0 -1 38 -1 Q68 -1 72 32 L49 34 Q47 21 38 21 Q25 21 25 50 Q25 79 38 79 Q47 79 49 66 Z',[]],
+  K:[74,'M0 0 L24 0 L24 30 L32 39 L48 0 L76 0 L50 55 L75 100 L48 100 L24 62 L24 100 L0 100 Z',[]],
+  O:[78,'M39 -1 Q78 -1 78 50 Q78 101 39 101 Q0 101 0 50 Q0 -1 39 -1 Z',['M39 22 Q25 22 25 50 Q25 78 39 78 Q53 78 53 50 Q53 22 39 22 Z']],
+  D:[74,'M0 0 L34 0 Q76 0 76 50 Q76 100 34 100 L0 100 Z',['M24 22 L33 22 Q51 22 51 50 Q51 78 33 78 L24 78 Z']],
+  I:[26,'M0 0 L26 0 L26 100 L0 100 Z',[]],
+  T:[70,'M23 0 L47 0 L47 76 L70 76 L70 100 L0 100 L0 76 L23 76 Z',[]],
+  E:[60,'M0 0 L60 0 L60 23 L24 23 L24 39 L52 39 L52 61 L24 61 L24 77 L60 77 L60 100 L0 100 Z',[]],
+  V:[80,'M26 0 L54 0 L80 100 L54 100 L40 34 L26 100 L0 100 Z',[]],
+  S:[68,'M1 29 Q6 -1 36 -1 Q69 -1 69 29 Q69 49 45 56 Q25 62 25 71 Q25 79 35 79 Q44 79 46 68 L68 72 Q63 101 35 101 Q2 101 2 72 Q2 52 27 45 Q45 40 45 30 Q45 22 36 22 Q27 22 24 33 Z',[]],
+};
+function pathOf(d,path){
+  const t=d.split(/\s+/);let i=0;const n=()=>parseFloat(t[i++]);
+  while(i<t.length){let k=t[i++],c=k[0];if(k.length>1){t[--i]=k.slice(1);}
+    if(c==='M')path.moveTo(n(),n());else if(c==='L')path.lineTo(n(),n());else if(c==='Q')path.quadraticCurveTo(n(),n(),n(),n());else if(c==='Z')path.closePath();}
+  return path;
+}
+function makeTitle(){
+  const face=new THREE.ShaderMaterial({uniforms:{time:U.time,side:{value:0},shine:{value:0}},
+    vertexShader:`varying vec3 n,p; varying vec2 q; varying float wx,facing; void main(){ facing=normal.z; n=normalize(mat3(modelMatrix)*normal); q=position.xy; vec4 w=modelMatrix*vec4(position,1.); wx=w.x; p=w.xyz; gl_Position=projectionMatrix*viewMatrix*w; }`,
+    fragmentShader:`uniform float time,side; varying vec3 n,p; varying vec2 q; varying float wx,facing;
+      void main(){ vec3 N=normalize(n),V=normalize(cameraPosition-p),L=normalize(vec3(-0.45,0.65,0.62));
+        float d=max(dot(N,L),0.), rim=pow(1.-max(dot(N,V),0.),2.);
+        vec3 cream=mix(vec3(0.91,0.66,0.36),vec3(1.0,0.95,0.82),smoothstep(5.,95.,q.y));
+        vec3 rust=mix(vec3(0.27,0.08,0.035),vec3(0.66,0.25,0.085),smoothstep(0.,100.,q.y));
+        float front=step(0.9,facing);
+        vec3 c=mix(rust*(0.55+0.75*d),cream*(0.8+0.27*d),front);
+        c+=vec3(1.,0.86,0.6)*pow(max(dot(reflect(-L,N),V),0.),24.)*(0.5-0.35*front);
+        c+=vec3(1.,0.6,0.3)*rim*0.25*(1.-front);
+        float sweep=exp(-pow((wx-(mod(time*170.,1600.)-800.))/34.,2.));
+        c+=vec3(1.,0.93,0.75)*sweep*0.45*front;
+        gl_FragColor=vec4(c,1.); }`});
+  titleWords=new THREE.Group();titleScene.add(titleWords);
+  ['DIRT','ROAD','DRIVE'].forEach((word,wi)=>[...word].forEach(ch=>{
+    const i=letters.length;
+    const[w,outline,holes]=GLYPH[ch];
+    const shape=pathOf(outline,new THREE.Shape());for(const h of holes)shape.holes.push(pathOf(h,new THREE.Path()));
+    const g=new THREE.ExtrudeGeometry(shape,{depth:26,bevelEnabled:true,bevelThickness:5,bevelSize:2.6,bevelSegments:3,curveSegments:10});
+    g.translate(-w/2,-50,-13);
+    const m=new THREE.Mesh(g,face);titleWords.add(m);letters.push({m,w,i,wi});
+  }));
+  titleRT=new THREE.WebGLRenderTarget(4,4,{samples:4});
+}
+function layoutTitle(W,H){
+  // three stacked words on a tall screen, "DIRT ROAD" over "DRIVE" on a wide one
+  const tallScreen=W<H*1.05,gap=11,space=46;
+  const rows=(tallScreen?[[0],[1],[2]]:[[0,1],[2]]).map(ws=>letters.filter(l=>ws.includes(l.wi)));
+  let wide=0;
+  rows.forEach((list,r)=>{
+    const widths=list.map((l,k)=>l.w+(k?gap+(list[k-1].wi!==l.wi?space:0):0));
+    const total=widths.reduce((a,v)=>a+v,0);let x=-total/2;
+    list.forEach((l,k)=>{x+=widths[k];l.x=x-l.w/2;l.y=((rows.length-1)/2-r)*122;});
+    wide=Math.max(wide,total);
+  });
+  titleCam.aspect=W/H;
+  const tan=Math.tan(THREE.MathUtils.degToRad(titleCam.fov/2)),tall=rows.length*122-22;
+  // fit the words to the width, but never let them take more than about 45% of the height
+  const dist=Math.max(wide*1.14/(2*tan*titleCam.aspect),tall*(tallScreen?2.35:2.2)/(2*tan));
+  titleCam.position.set(0,0,dist);titleCam.updateProjectionMatrix();
+  titleWords.position.y=dist*tan*(tallScreen?0.40:0.34);
+  titleRT.setSize(Math.max(2,Math.floor(W*renderer.getPixelRatio())),Math.max(2,Math.floor(H*renderer.getPixelRatio())));
+  titleTwoLines=tallScreen;
+}
+const titleBlit=new THREE.ShaderMaterial({transparent:true,depthTest:false,depthWrite:false,uniforms:{tex:{value:null},px:{value:new THREE.Vector2()},fade:{value:1}},
+  vertexShader:`varying vec2 vUv; void main(){ vUv=uv; gl_Position=vec4(position.xy,0.,1.); }`,
+  fragmentShader:`uniform sampler2D tex; uniform vec2 px; uniform float fade; varying vec2 vUv;
+    void main(){ vec4 c=texture2D(tex,vUv);
+      float sh=0.; for(int i=1;i<=4;i++){ float r=float(i)*3.5; sh+=texture2D(tex,vUv+vec2(-0.35,1.0)*px*r).a+texture2D(tex,vUv+vec2(0.55,0.8)*px*r).a; } sh*=0.085;
+      float a=max(c.a,sh*0.9); if(a<0.003) discard;
+      gl_FragColor=vec4(c.rgb*c.a/a,a*fade); }`});
+const winSize=new THREE.Vector2();
+function drawTitle(dt){
+  if(!titling)return;
+  renderer.getSize(winSize);
+  const W=winSize.x,H=winSize.y,want=Math.floor(W*renderer.getPixelRatio());
+  if(titleRT.width!==want||titleTwoLines===null||titleCam.aspect!==W/H)layoutTitle(W,H);
+  const T=U.time.value;
+  if(titleLeave>0)titleLeave+=dt;
+  const out=titleLeave>0?smooth(0,0.8,titleLeave):0;
+  for(const l of letters){
+    const m=l.m;
+    m.position.set(l.x,l.y+Math.sin(T*1.1+l.i*0.55)*3.2+out*out*(160+l.i*14),out*120);
+    m.rotation.set(0.12+Math.sin(T*0.6+l.i*0.4)*0.05-out*1.1,-0.22+Math.sin(T*0.45+l.i*0.3)*0.17,0);
+  }
+  renderer.setRenderTarget(titleRT);renderer.setClearColor(0x000000,0);renderer.clear();renderer.render(titleScene,titleCam);
+  titleBlit.uniforms.tex.value=titleRT.texture;titleBlit.uniforms.px.value.set(1/titleRT.width,1/titleRT.height);titleBlit.uniforms.fade.value=1-out;
+  renderer.autoClear=false;pass(titleBlit,null);renderer.autoClear=true;
+  if(titleLeave>0.85){titling=false;titleLeave=0;document.getElementById('title').hidden=true;}
+}
+function showTitle(){
+  titling=true;titleLeave=0;document.body.classList.add('titling');document.getElementById('title').hidden=false;
+}
+function startDrive(){
+  if(!titling||titleLeave>0)return;
+  titleLeave=0.001;panel.hidden=true;document.getElementById('title').classList.add('gone');document.body.classList.remove('titling');
+  poke();say('Hold GAS to drive, slide your finger to steer',6000);
+}
+document.getElementById('drive').addEventListener('click',startDrive);
+document.getElementById('titleSettings').addEventListener('click',()=>{panel.hidden=!panel.hidden;});
+
 /* ───────────────────────── post ───────────────────────── */
 let rtMain,rtRefl,rtA,rtB;
 const quadCam=new THREE.OrthographicCamera(-1,1,1,-1,0,1),quadScene=new THREE.Scene();
@@ -1768,7 +1895,8 @@ const keys={gas:false,brake:false,left:false,right:false};
 function step(dt){
   car.t+=dt;tod.clock+=dt;
   const prev=car.v;
-  if(keys.brake){
+  if(titling&&titleLeave===0){car.v+=(5-car.v)*Math.min(1,dt*1.5);car.held=0;car.aim=0;}
+  else if(keys.brake){
     // a dab eases off; holding it stamps on the brake and throws up the dust
     car.held+=dt;
     if(!car.dusted&&car.held>0.28&&car.v>5){car.dusted=true;car.brakeV=car.v;car.brakeDust=0.9+car.v*0.06;}
@@ -1972,6 +2100,7 @@ function render(dt){
   f.sunUV.value.set(sunScreen.x*0.5+0.5,sunScreen.y*0.5+0.5);
   f.rays.value=mood.rays*facing*GFX.rays;f.time.value=U.time.value%100;
   pass(finalMat,null);
+  drawTitle(dt);
 
   if(mood.name!==placeName){placeName=mood.name;document.getElementById('place').textContent=placeName;}
   document.getElementById('mph').textContent=Math.round(car.v*2.237);
@@ -1997,6 +2126,65 @@ function updateAudio(){
   audio.wind.g.gain.setTargetAtTime(on*(0.05+k*k*0.28),t,0.3);
 }
 
+/* ───────────────────────── music ───────────────────────── */
+// slow, warm chords with a few plucked notes over them, made on the spot so there is nothing to download
+const CHORDS=[[50,57,61,64,66],[47,54,57,62,66],[43,50,54,59,62],[45,52,57,59,64]];   // Dmaj9, Bm7, Gmaj7, Asus
+const PLUCKS=[[74,76,78,81,85],[74,78,81,83,86],[71,74,78,79,83],[71,73,76,81,83]];
+let music=null;
+const hz=m=>440*Math.pow(2,(m-69)/12);
+function makeMusic(){
+  const ac=new (window.AudioContext||window.webkitAudioContext)();
+  const out=ac.createGain();out.gain.value=0;out.connect(ac.destination);
+  const soft=ac.createBiquadFilter();soft.type='lowpass';soft.frequency.value=2400;soft.connect(out);
+  // an echo that fades and darkens gives it space
+  const echo=ac.createDelay(2),back=ac.createGain(),dim=ac.createBiquadFilter(),send=ac.createGain();
+  echo.delayTime.value=0.62;back.gain.value=0.42;dim.type='lowpass';dim.frequency.value=1500;send.gain.value=0.5;
+  send.connect(echo);echo.connect(dim);dim.connect(back);back.connect(echo);dim.connect(soft);
+  const m={ac,out,next:0,bar:0,on:false,timer:0,notes:0};
+  function voice(freq,type,at,attack,hold,release,level,detune,wet){
+    const o=ac.createOscillator(),g=ac.createGain();o.type=type;o.frequency.value=freq;o.detune.value=detune;
+    g.gain.setValueAtTime(0,at);g.gain.linearRampToValueAtTime(level,at+attack);
+    g.gain.setValueAtTime(level,at+attack+hold);g.gain.exponentialRampToValueAtTime(0.0001,at+attack+hold+release);
+    o.connect(g);g.connect(soft);if(wet)g.connect(send);o.start(at);o.stop(at+attack+hold+release+0.05);m.notes++;
+  }
+  m.schedule=()=>{
+    while(m.next<ac.currentTime+1.5){
+      const t=m.next,k=m.bar%CHORDS.length,night=U.night.value;
+      CHORDS[k].forEach((n,i)=>{for(const d of[-5,5])voice(hz(n),i?'triangle':'sine',t+i*0.12,2.6,3.6,3.4,i?0.028:0.07,d,false);});
+      // a sparse little tune, sparser and slower after dark
+      let when=t+1.2,last=-1;
+      while(when<t+7.4){
+        if(Math.random()<(night>0.5?0.4:0.62)){let i=Math.floor(Math.random()*5);if(i===last)i=(i+2)%5;last=i;
+          voice(hz(PLUCKS[k][i]),'sine',when,0.015,0.02,1.9,0.075,0,true);voice(hz(PLUCKS[k][i])*2,'sine',when,0.008,0,0.5,0.012,0,true);}
+        when+=[0.62,0.93,1.24][Math.floor(Math.random()*3)];
+      }
+      m.next+=7.8;m.bar++;
+    }
+  };
+  return m;
+}
+function playMusic(){
+  if(!prefs.music||document.hidden)return;
+  if(!music)music=makeMusic();
+  const ac=music.ac;ac.resume();
+  if(music.on)return;
+  music.on=true;music.next=Math.max(music.next,ac.currentTime+0.1);
+  music.out.gain.cancelScheduledValues(ac.currentTime);music.out.gain.setTargetAtTime(0.7,ac.currentTime,1.2);
+  music.schedule();music.timer=setInterval(music.schedule,400);
+}
+function stopMusic(){
+  if(!music||!music.on)return;
+  music.on=false;clearInterval(music.timer);
+  music.out.gain.cancelScheduledValues(music.ac.currentTime);music.out.gain.setTargetAtTime(0,music.ac.currentTime,0.25);
+}
+function setMusic(on){prefs.music=on;savePrefs();paintSettings();on?playMusic():stopMusic();}
+// browsers only let audio begin from a touch, click or key press
+for(const ev of['pointerup','click','keydown'])addEventListener(ev,()=>{if(prefs.music&&!(music&&music.on&&music.ac.state==='running'))playMusic();},true);
+document.addEventListener('visibilitychange',()=>{
+  if(document.hidden){stopMusic();music?.ac.suspend();audio?.ac.suspend();}
+  else{if(music)playMusic();if(prefs.sound)audio?.ac.resume();}
+});
+
 /* ───────────────────────── input ───────────────────────── */
 let idleT=0;
 function poke(){document.body.classList.remove('idle');clearTimeout(idleT);idleT=setTimeout(()=>document.body.classList.add('idle'),4000);}
@@ -2010,7 +2198,7 @@ for(const key of['gas','brake']){const el=document.getElementById(key);
 // steering: slide any finger that is down, wherever it started (a pedal included), without lifting it
 const fingers=new Map();
 const view=renderer.domElement;
-addEventListener('pointerdown',e=>{if(e.button>0||e.target.closest('#top,#menu,#settings'))return;
+addEventListener('pointerdown',e=>{if(titling||e.button>0||e.target.closest('#top,#menu,#settings'))return;
   fingers.set(e.pointerId,{x:e.clientX,slack:e.target.closest('.pedal')?10:0});});   // a little slack so a thumb rolling on a pedal doesn't wander
 addEventListener('pointermove',e=>{const f=fingers.get(e.pointerId);if(!f)return;
   let dx=e.clientX-f.x;f.x=e.clientX;
@@ -2032,7 +2220,7 @@ document.getElementById('next').addEventListener('click',()=>{
   const n=BIOMES.length,i=Math.floor(car.s/SEG);goTo(((i+segOffset+1)%n+n)%n);poke();});
 const MODES=['Auto','Day','Dusk','Night','Aurora'],panel=document.getElementById('settings');
 function paintSettings(){
-  const now={q:prefs.q,sky:tod.mode,sound:soundOn?'On':'Off'};
+  const now={q:prefs.q,sky:tod.mode,sound:prefs.sound?'On':'Off',music:prefs.music?'On':'Off'};
   for(const seg of panel.querySelectorAll('.seg'))for(const b of seg.children)b.setAttribute('aria-pressed',b.textContent===now[seg.dataset.key]);
 }
 function setSky(mode,snap){tod.mode=mode;prefs.sky=mode;savePrefs();paintSettings();if(snap)updateTod(0,true);}
@@ -2047,7 +2235,7 @@ function setSound(on){
   if(on)audio.ac.resume();
 }
 panel.addEventListener('click',e=>{const b=e.target.closest('.seg button');if(!b)return;const key=b.parentElement.dataset.key,v=b.textContent;
-  if(key==='q')setQuality(v);else if(key==='sky')setSky(v);else setSound(v==='On');poke();});
+  if(key==='q')setQuality(v);else if(key==='sky')setSky(v);else if(key==='music')setMusic(v==='On');else setSound(v==='On');poke();});
 document.getElementById('gear').addEventListener('click',()=>{panel.hidden=!panel.hidden;menu.hidden=true;poke();});
 document.getElementById('roads').addEventListener('click',()=>{panel.hidden=true;});
 renderer.domElement.addEventListener('pointerdown',()=>panel.hidden=true);
@@ -2056,9 +2244,9 @@ addEventListener('keydown',e=>{if(e.code==='KeyT'&&!e.repeat)setSky(MODES[(MODES
 if(prefs.sound){const start=()=>{removeEventListener('pointerup',start,true);removeEventListener('keydown',start,true);if(prefs.sound)setSound(true);};
   addEventListener('pointerup',start,true);addEventListener('keydown',start,true);}
 tod.mode=prefs.sky;soundOn=false;paintSettings();
-for(const b of panel.querySelector('[data-key="sound"]').children)b.setAttribute('aria-pressed',b.textContent===(prefs.sound?'On':'Off'));
 const KEYMAP={ArrowLeft:'left',KeyA:'left',ArrowRight:'right',KeyD:'right',ArrowUp:'gas',KeyW:'gas',ArrowDown:'brake',KeyS:'brake',Space:'brake'};
 addEventListener('keydown',e=>{poke();
+  if(titling){if(e.code==='Enter'||e.code==='Space'||e.code==='ArrowUp'||e.code==='KeyW'){e.preventDefault();startDrive();}return;}
   if(KEYMAP[e.code]){keys[KEYMAP[e.code]]=true;document.getElementById(KEYMAP[e.code])?.classList.add('on');e.preventDefault();}
   else if(e.code==='KeyN')document.getElementById('next').click();});
 addEventListener('keyup',e=>{const k=KEYMAP[e.code];if(k){keys[k]=false;document.getElementById(k)?.classList.remove('on');e.preventDefault();}});
@@ -2103,11 +2291,12 @@ async function boot(){
   sky=makeSky();sky.layers.set(0);scene.add(sky);
   for(let i=0;i<NCH;i++)chunks.push(makeChunk());
   makeWater();makeCreek();makeDust();makeMotes();makeSplash();makeLife();
-  sizeShadow();resize();addEventListener('resize',resize);
+  sizeShadow();makeTitle();resize();addEventListener('resize',resize);
+  if(!MANUAL||location.hash.includes('title'))showTitle();
   if(tod.mode!=='Auto')updateTod(0,true);
   updateChunks(car.s);
-  const done=()=>{const l=document.getElementById('load');l.style.opacity=0;setTimeout(()=>l.remove(),900);poke();if(!MANUAL)say('Hold GAS to drive, slide your finger to steer',6000);};
-  window.__game={flocks,deer,featW,splash,puddleAt,car,prefs,quality:setQuality,keys,SEG,dust,renderer,tod,sky:m=>setSky(m,true),clock:t=>{tod.mode='Auto';tod.clock=t;updateTod(0,true);},
+  const done=()=>{const l=document.getElementById('load');l.style.opacity=0;setTimeout(()=>l.remove(),900);poke();};
+  window.__game={startDrive,get titling(){return titling;},get music(){return music;},flocks,deer,featW,splash,puddleAt,car,prefs,quality:setQuality,keys,SEG,dust,renderer,tod,sky:m=>setSky(m,true),clock:t=>{tod.mode='Auto';tod.clock=t;updateTod(0,true);},
     at(s){car.s=s;dust.p.forEach(p=>p.age=p.life=0);},
     step(dt,n=1){for(let i=0;i<n;i++){step(dt);updateDust(dt,car.s);U.time.value+=dt;}},
     draw(){render(1/60);return renderer.info.render;}};
